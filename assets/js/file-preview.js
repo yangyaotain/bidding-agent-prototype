@@ -1,6 +1,8 @@
 (function () {
   "use strict";
 
+  if (new URLSearchParams(window.location.search).get("profile") === "ai-attachment") return;
+
   function one(selector, root) { return (root || document).querySelector(selector); }
   function all(selector, root) { return Array.from((root || document).querySelectorAll(selector)); }
   function escapeHtml(value) {

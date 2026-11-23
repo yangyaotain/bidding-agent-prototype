@@ -162,6 +162,51 @@
     }
   }
 
+  function saveEditorRevision(project, versionId, documentId, draftKey, snapshots, invalidateCheck) {
+    const versions = load(project);
+    const version = find(versions, versionId);
+    if (!version || version.isDeliveryVersion || version.archiveStatus === "archived" ||
+      ["pending", "approved"].includes(version.review.status) || version.check.status === "checking") return false;
+
+    const now = Date.now();
+    const writes = Object.entries(snapshots).map(function ([id, pages]) {
+      return [snapshotStorageKey(project, versionId, id), JSON.stringify({ pages: pages, savedAt: now })];
+    });
+    const documents = Object.assign({}, version.documents);
+    for (const id of Object.keys(snapshots)) {
+      documents[id] = Object.assign({}, documents[id], { snapshotStored: true });
+    }
+    version.updatedAt = now;
+    version.documents = documents;
+    if (invalidateCheck || version.check.status === "passed") {
+      version.check = Object.assign({}, version.check, { status: "result", score: 0, updatedAt: now });
+    }
+    writes.push(
+      [draftKey, JSON.stringify({ pages: snapshots[documentId], savedAt: now })],
+      [versionStorageKey(project), JSON.stringify(versions)],
+      [draftStorageKey(project), JSON.stringify({ versionId: versionId, updatedAt: now })]
+    );
+
+    // Session storage writes are synchronous. Roll back completed writes if any one fails.
+    let storage;
+    const completed = [];
+    try {
+      storage = window.sessionStorage;
+      for (const [key, value] of writes) {
+        const previous = storage.getItem(key);
+        storage.setItem(key, value);
+        completed.push([key, previous]);
+      }
+      return true;
+    } catch (error) {
+      for (const [key, previous] of completed.reverse()) {
+        if (previous === null) storage.removeItem(key);
+        else storage.setItem(key, previous);
+      }
+      return false;
+    }
+  }
+
   function create(project, payload) {
     const versions = load(project);
     const sequence = latest(versions) ? Number(latest(versions).sequence) + 1 : 1;
@@ -271,6 +316,7 @@
     archiveAll: archiveAll,
     saveSnapshot: saveSnapshot,
     loadSnapshot: loadSnapshot,
+    saveEditorRevision: saveEditorRevision,
     setDraftBase: setDraftBase,
     getDraftBase: getDraftBase,
     formatDateTime: formatDateTime,

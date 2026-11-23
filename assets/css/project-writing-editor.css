@@ -552,77 +552,197 @@
 .bid-editor-statusbar .zoom-control .zoom-value svg { width: 10px; height: 10px; }
 .bid-editor-statusbar .zoom-control .zoom-value span { width: auto; font-variant-numeric: tabular-nums; }
 
-.ai-write-menu {
-  position: fixed;
-  z-index: 9100;
-  width: 244px;
-  padding: 6px;
-  background: #fff;
-  border: 1px solid var(--line);
+.bid-ai-selection { position: fixed; z-index: 205; max-width: calc(100vw - 24px); }
+.bid-ai-selection > button,
+.bid-ai-selection-form { box-shadow: 0 8px 24px rgba(15, 23, 42, .14); }
+.bid-ai-selection-form {
+  width: min(320px, calc(100vw - 24px));
+  padding: 12px;
+  background: var(--card);
+  border: 1px solid var(--primary-border);
   border-radius: 12px;
-  box-shadow: 0 18px 40px rgba(15, 23, 42, .18);
+}
+.bid-ai-selection-source { margin: 0 0 7px; color: var(--muted); font-size: var(--font-size-secondary); overflow-wrap: anywhere; }
+.bid-ai-selection-form textarea {
+  width: 100%;
+  min-height: 75px;
+  padding: 8px 9px;
+  resize: none;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: var(--font-size-control);
+}
+.bid-ai-selection-form textarea:focus { outline: 1px solid var(--primary); border-color: var(--primary); }
+.bid-ai-selection-error { margin: 6px 0 0; color: var(--red); font-size: var(--font-size-secondary); }
+.bid-ai-selection-actions { display: flex; justify-content: flex-end; gap: 7px; margin-top: 7px; }
+.bid-ai-selection-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.bid-ai-message.user .bid-ai-reference {
+  margin: 0 0 8px;
+  padding: 7px 9px;
+  color: var(--text);
+  background: var(--card);
+  border-radius: 8px;
+  font-size: var(--font-size-secondary);
+}
+.bid-ai-reference summary { color: var(--primary-dark); cursor: pointer; overflow-wrap: anywhere; }
+.bid-ai-reference-excerpt { display: block; margin-top: 4px; color: var(--muted); }
+.bid-ai-reference[open] .bid-ai-reference-excerpt { display: none; }
+.bid-ai-reference p { max-height: 220px; margin-top: 5px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.bid-writing-ai-panel { top: var(--bid-ai-top); width: var(--bid-ai-width); max-width: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.bid-writing-ai-panel.maximized { left: 12px; top: calc(var(--bid-ai-top) + 12px); right: 12px; bottom: 12px; width: auto; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.bid-ai-resize-handle {
+  --bid-ai-grip-width: 28px;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: clamp(min(0px, calc(var(--bid-ai-width) - var(--bid-ai-viewport-width, 100vw))), calc(var(--bid-ai-grip-width) / -2), calc(100% - var(--bid-ai-grip-width)));
+  z-index: 7;
+  width: var(--bid-ai-grip-width);
+  display: grid;
+  place-items: center;
+  cursor: col-resize;
+  touch-action: none;
 }
 
-.ai-write-menu.hidden { display: none; }
-.ai-write-menu .menu-head { padding: 8px 10px 10px; margin-bottom: 4px; color: #6b7280; border-bottom: 1px dashed var(--line); font-size: 10px; }
-.ai-write-menu .menu-head strong { display: block; margin-bottom: 3px; color: var(--primary); font-size: 11px; }
-.ai-write-menu button { width: 100%; display: flex; align-items: flex-start; gap: 9px; padding: 8px 9px; color: #1f3a5f; background: transparent; border: 0; border-radius: 8px; text-align: left; }
-.ai-write-menu button:hover { background: var(--primary-bg); }
-.ai-write-menu .ico { width: 26px; height: 26px; flex: none; display: grid; place-items: center; color: var(--primary); background: var(--primary-soft); border-radius: 7px; font-size: 11px; font-weight: 800; }
-.ai-write-menu .text strong,
-.ai-write-menu .text em { display: block; }
-.ai-write-menu .text strong { font-size: 11px; }
-.ai-write-menu .text em { margin-top: 2px; color: #6b7280; font-size: 9px; font-style: normal; line-height: 1.4; }
+.bid-ai-resize-grip {
+  width: 12px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: var(--card);
+  border: 1px solid var(--primary-border);
+  border-radius: 4px;
+  transition: color .18s ease, border-color .18s ease;
+}
 
-.bid-writing-ai-panel { top: var(--bid-ai-top); width: var(--bid-ai-width); grid-template-rows: 64px minmax(0, 1fr) auto auto; }
-.bid-writing-ai-panel.maximized { left: 12px; top: calc(var(--bid-ai-top) + 12px); right: 12px; bottom: 12px; width: auto !important; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-.bid-ai-resize-handle { position: absolute; left: 0; top: 0; bottom: 0; z-index: 7; width: 10px; cursor: col-resize; }
-.bid-ai-resize-handle::after { content: ""; position: absolute; left: 3px; top: 50%; width: 3px; height: 38px; background: rgba(var(--primary-rgb), .2); border-radius: 999px; opacity: 0; transform: translateY(-50%); }
-.bid-ai-resize-handle:hover::after { opacity: 1; background: var(--primary); }
+.bid-ai-resize-grip svg { display: block; width: 10px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }
+.bid-ai-resize-handle:focus-visible { outline: none; }
+.bid-writing-ai-panel:has(> .bid-ai-resize-handle:is(:hover, :focus-visible)),
+.bid-ai-resizing .bid-writing-ai-panel:not(.maximized) { border-left-color: var(--primary); }
+.bid-ai-resize-handle:is(:hover, :focus-visible) .bid-ai-resize-grip,
+.bid-ai-resizing .bid-ai-resize-grip { color: var(--primary); border-color: var(--primary); }
+.bid-ai-resize-handle:focus-visible .bid-ai-resize-grip { outline: 2px solid var(--primary); outline-offset: 2px; }
 .bid-writing-ai-panel.maximized .bid-ai-resize-handle { display: none; }
 
-.bid-ai-chat-body { min-height: 0; overflow-y: auto; background: linear-gradient(180deg, #fff, #fbfcfe); }
-.bid-ai-welcome { min-height: 100%; padding: 34px 22px 24px; display: flex; align-items: center; flex-direction: column; text-align: center; }
-.bid-ai-welcome.hidden { display: none; }
-.bid-ai-welcome-icon { width: 54px; height: 54px; display: grid; place-items: center; color: var(--primary); background: var(--primary-soft); border: 1px solid var(--primary-border-soft); border-radius: 17px; }
-.bid-ai-welcome-icon svg { width: 29px; height: 29px; fill: none; stroke: currentColor; stroke-width: 1.7; }
-.bid-ai-welcome h4 { margin: 14px 0 0; color: var(--heading); font-size: 15px; }
-.bid-ai-welcome p { margin: 9px 0 0; color: var(--muted); font-size: 10px; line-height: 1.75; }
-.bid-ai-welcome-suggestions { width: 100%; margin-top: 18px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; text-align: left; }
-.bid-ai-welcome-suggestions button { min-height: 54px; padding: 9px 10px; color: var(--heading); background: #fff; border: 1px solid var(--line); border-radius: 10px; }
-.bid-ai-welcome-suggestions button:hover { color: var(--primary); background: var(--primary-soft); border-color: var(--primary-border-soft); }
-.bid-ai-welcome-suggestions span,
-.bid-ai-welcome-suggestions small { display: block; }
-.bid-ai-welcome-suggestions span { font-size: 10px; font-weight: 800; }
-.bid-ai-welcome-suggestions small { margin-top: 4px; color: var(--muted); font-size: 8px; line-height: 1.4; }
+.bid-writing-ai-panel .bid-ai-header { min-height: 64px; padding-inline: min(13px, 4%); overflow: hidden; }
+.bid-writing-ai-panel .bid-ai-header > div:first-child { min-width: 0; }
+.bid-writing-ai-panel .bid-ai-header > div:first-child > div { min-width: 0; }
+.bid-writing-ai-panel .bid-ai-avatar { display: grid; place-items: center; flex: none; margin: 0; opacity: 1; }
+.bid-writing-ai-panel .bid-ai-avatar svg { display: block; }
+.bid-writing-ai-panel .bid-ai-header strong,
+#bidAiSubtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bid-ai-header-actions .bid-ai-new-chat {
+  width: auto;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-size-secondary);
+  white-space: nowrap;
+}
+
+.bid-ai-chat-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px min(12px, 4%) 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.bid-ai-chat-tab-item {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  max-width: min(192px, 100%);
+  min-height: 32px;
+  padding-right: 4px;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: 8px 8px 0 0;
+}
+.bid-ai-chat-tab-item:hover { color: var(--primary); background: var(--primary-panel-bg); }
+.bid-ai-chat-tab-item:has(.bid-ai-chat-tab[aria-selected="true"]) { color: var(--heading); background: var(--card); border-color: var(--line); border-bottom-color: var(--primary); }
+.bid-ai-chat-tab {
+  align-self: stretch;
+  min-width: 0;
+  padding: 4px 6px 4px 9px;
+  overflow: hidden;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 7px 7px 0 0;
+  font-size: var(--font-size-control);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bid-ai-chat-tab[aria-selected="true"] { font-weight: 650; }
+.bid-ai-chat-tab:focus-visible, .bid-ai-chat-tab-delete:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.bid-ai-chat-tab-delete { flex: none; width: 22px; height: 24px; display: grid; place-items: center; color: var(--muted); background: transparent; border: 0; border-radius: 5px; }
+.bid-ai-chat-tab-delete:hover { color: var(--red); background: var(--red-soft); }
+.bid-ai-chat-tab-delete svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.bid-ai-chat-tab-rename { width: 155px; min-width: 0; height: 26px; margin: 0 3px; padding: 2px 5px; color: var(--text); background: var(--card); border: 1px solid var(--primary); border-radius: 5px; font-size: var(--font-size-control); }
+.bid-ai-chat-body { min-height: 0; overflow-y: auto; container: bid-ai-chat / inline-size; background: linear-gradient(180deg, #fff, #fbfcfe); }
+.bid-ai-chat-body:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.bid-ai-welcome {
+  width: min(620px, 92%);
+  margin: clamp(14px, 6vh, 48px) auto 20px;
+  padding: min(5%, 24px);
+  color: var(--muted);
+  background: linear-gradient(155deg, var(--primary-panel-bg), var(--card) 60%);
+  border: 1px solid var(--primary-border-soft);
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .05);
+  font-size: var(--font-size-body);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.bid-ai-welcome-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 12px; }
+.bid-ai-welcome-icon { width: 42px; max-width: 100%; height: 42px; display: grid; place-items: center; color: var(--primary); background: var(--primary-soft); border: 1px solid var(--primary-border-soft); border-radius: 12px; }
+.bid-ai-welcome svg { display: block; max-width: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.bid-ai-welcome-icon svg { width: 22px; height: 22px; }
+.bid-ai-welcome h2 { margin: 0 0 5px; color: var(--heading); font-size: var(--font-size-modal-title); line-height: 1.4; }
+.bid-ai-welcome p, .bid-ai-welcome h3 { margin: 0; }
+.bid-ai-welcome-examples { margin: 18px 0 14px; }
+.bid-ai-welcome-examples h3 { color: var(--heading); font-size: var(--font-size-control); }
+.bid-ai-welcome-examples ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.bid-ai-welcome-examples li { min-width: 0; padding: 9px min(5%, 13px); color: var(--text); background: var(--primary-panel-bg); border: 1px solid var(--line); border-radius: 10px; }
+.bid-ai-welcome-examples li strong { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; color: var(--heading); font-size: var(--font-size-control); }
+.bid-ai-welcome-examples li svg { flex: none; width: 16px; height: 16px; color: var(--primary); }
+.bid-ai-welcome-tip { padding-top: 10px; border-top: 1px solid var(--line); font-size: var(--font-size-secondary); }
+.bid-ai-welcome-tip strong { color: var(--primary-dark); }
+@container bid-ai-chat (min-width: 640px) {
+  .bid-ai-welcome-examples ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+}
+@container bid-ai-chat (max-width: 320px) {
+  .bid-ai-welcome-head { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
+@media (max-height: 720px) {
+  .bid-ai-welcome { margin-block-start: 12px; }
+}
+.bid-ai-welcome.hidden,
+.bid-writing-ai-panel .bid-ai-messages:empty { display: none; }
 .bid-writing-ai-panel .bid-ai-messages { min-height: 0; padding: 14px 12px; overflow: visible; background: transparent; }
+.bid-writing-ai-panel .bid-ai-message > div { min-width: 0; overflow-wrap: anywhere; }
+.bid-writing-ai-panel .bid-ai-message > div > p { white-space: pre-wrap; }
 
-.bid-ai-target { margin: 0 12px 10px; padding: 10px 11px; color: #526173; background: linear-gradient(180deg, var(--primary-panel-bg), #fff); border: 1px solid var(--primary-border-soft); border-radius: 10px; }
-.bid-ai-target.hidden { display: none; }
-.bid-ai-target header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.bid-ai-target header > span { display: inline-flex; align-items: center; gap: 6px; color: #526173; font-size: 9px; font-weight: 700; }
-.bid-ai-target header i { padding: 2px 7px; color: #fff; background: var(--primary); border-radius: 999px; font-style: normal; }
-.bid-ai-target header button { width: 24px; height: 24px; flex: none; display: grid; place-items: center; color: #7b8ba0; background: rgba(255, 255, 255, .82); border: 1px solid #dce6f1; border-radius: 7px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); transition: color .16s ease, background .16s ease, border-color .16s ease, box-shadow .16s ease; }
-.bid-ai-target header button:hover { color: #ef4444; background: #fff5f5; border-color: #fecaca; box-shadow: 0 3px 8px rgba(239, 68, 68, .1); }
-.bid-ai-target header button:active { background: #fee2e2; box-shadow: none; }
-.bid-ai-target header button:focus-visible { outline: 2px solid rgba(var(--primary-rgb), .2); outline-offset: 2px; }
-.bid-ai-target header svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.bid-ai-target strong,
-.bid-ai-target p { display: block; }
-.bid-ai-target strong { margin-top: 7px; overflow: hidden; color: var(--heading); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.bid-ai-target p { max-height: 48px; margin: 5px 0 0; overflow: hidden; color: var(--muted); font-size: 9px; line-height: 1.55; }
-
-.bid-writing-ai-panel .bid-ai-composer { padding: 10px 11px 9px; background: #fff; border-top: 1px solid var(--line); }
+.bid-writing-ai-panel .bid-ai-composer { padding: 10px min(11px, 4%) 9px; overflow: hidden; background: #fff; border-top: 1px solid var(--line); }
 .bid-ai-input-card { position: relative; min-height: 96px; padding: 7px; background: #f8fafc; border: 1px solid var(--border); border-radius: 12px; }
 .bid-ai-input-card:focus-within { background: #fff; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(var(--primary-rgb), .08); }
-.bid-ai-textarea-row { position: relative; }
-.bid-ai-input-card textarea { width: 100%; min-height: 54px; padding: 5px 4px; resize: none; color: var(--text); background: transparent; border: 0; border-radius: 0; box-shadow: none; font: inherit; font-size: 10px; line-height: 1.55; outline: none; }
+.bid-ai-input-card textarea { width: 100%; min-height: 54px; padding: 5px 4px; resize: none; color: var(--text); background: transparent; border: 0; border-radius: 0; box-shadow: none; font: inherit; line-height: 1.65; outline: none; }
 .bid-ai-input-card textarea:focus { background: transparent; border: 0; box-shadow: none; }
 .bid-ai-input-actions { margin-top: 5px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .bid-ai-input-card .bid-ai-send { min-width: 66px; height: 30px; padding: 0 9px; justify-content: center; }
-.bid-ai-action-prefix { position: absolute; z-index: 1; top: 5px; left: 4px; color: var(--primary); font-size: 9px; font-weight: 800; }
-.bid-ai-action-prefix.hidden { display: none; }
-.bid-ai-composer.has-action .bid-ai-input-card textarea { padding-top: 24px; }
+.bid-ai-input-card .bid-ai-send.is-stopping { color: var(--primary); background: var(--primary-soft); border-color: var(--primary-border); }
+.bid-ai-input-card .bid-ai-send.is-stopping svg { fill: currentColor; }
+.bid-ai-input-card .bid-ai-send:disabled { opacity: .5; cursor: not-allowed; }
 .bid-ai-upload-tools { display: flex; align-items: center; gap: 3px; }
 .bid-ai-upload-tools button { min-height: 26px; padding: 0 7px; display: inline-flex; align-items: center; gap: 4px; color: #64748b; background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: 8.5px; }
 .bid-ai-upload-tools button:hover { color: var(--primary); background: var(--primary-soft); border-color: var(--primary-border-soft); }
@@ -630,46 +750,68 @@
 .bid-ai-attachment-preview { max-height: 92px; margin-bottom: 6px; display: flex; gap: 6px; overflow-x: auto; }
 .bid-ai-attachment-preview.hidden { display: none; }
 .bid-ai-attachment-chip { position: relative; min-width: 0; max-width: 188px; min-height: 40px; padding: 5px 24px 5px 6px; display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; gap: 7px; flex: 0 0 auto; color: #40546b; background: #fff; border: 1px solid var(--primary-border-soft); border-radius: 9px; }
-.bid-ai-attachment-chip img { width: 30px; height: 30px; object-fit: cover; border-radius: 7px; }
-.bid-ai-attachment-file-icon { width: 30px; height: 30px; display: grid; place-items: center; color: #fff; background: var(--primary); border-radius: 7px; font-size: 8px; font-weight: 800; }
+.bid-ai-attachment-chip img,
+.bid-ai-attachment-chip .compact-file-icon { width: 30px; height: 30px; border-radius: 7px; }
+.bid-ai-attachment-chip img { object-fit: cover; }
 .bid-ai-attachment-info { min-width: 0; }
 .bid-ai-attachment-info strong,
 .bid-ai-attachment-info span { display: block; }
 .bid-ai-attachment-info strong { overflow: hidden; font-size: 8.5px; text-overflow: ellipsis; white-space: nowrap; }
-.bid-ai-attachment-info span { margin-top: 2px; color: #94a3b8; font-size: 7.5px; }
+.bid-ai-attachment-info span { margin-top: 2px; color: var(--muted); }
 .bid-ai-attachment-remove { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; display: grid; place-items: center; color: #94a3b8; background: transparent; border: 0; border-radius: 5px; }
 .bid-ai-attachment-remove:hover { color: #ef4444; background: rgba(239, 68, 68, .08); }
 .bid-ai-attachment-remove svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2; }
-.bid-ai-chip-row { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 5px; }
-.bid-ai-chip-row button { min-height: 26px; padding: 0 8px; color: var(--primary); background: #fff; border: 1px solid var(--primary-border-soft); border-radius: 7px; font-size: 8px; }
-.bid-ai-chip-row button:hover,
-.bid-ai-chip-row button.active { color: #fff; background: var(--primary); border-color: var(--primary); }
 .bid-writing-ai-panel .bid-ai-composer-footer { margin-top: 7px; }
 .bid-writing-ai-panel .bid-ai-composer-footer > span { color: #94a3b8; font-size: 8px; }
 
-.bid-ai-user-attachments { margin-top: 7px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
-.bid-ai-user-attachment { max-width: 188px; min-height: 30px; padding: 4px 7px 4px 4px; display: inline-flex; align-items: center; gap: 6px; color: #17375e; background: rgba(255, 255, 255, .94); border: 1px solid rgba(255, 255, 255, .72); border-radius: 8px; font-size: 8px; }
-.bid-ai-user-attachment img { width: 25px; height: 25px; object-fit: cover; border-radius: 6px; }
-.bid-ai-user-attachment i { width: 24px; height: 24px; display: grid; place-items: center; color: #fff; background: var(--primary); border-radius: 6px; font-size: 7px; font-style: normal; font-weight: 800; }
-.bid-ai-user-attachment span { max-width: 128px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bid-ai-user-attachments { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.bid-ai-message p + .bid-ai-user-attachments { margin-top: 7px; }
+.bid-ai-user-attachment { width: 212px; max-width: 100%; min-width: 0; padding: 6px; display: flex; align-items: center; gap: 7px; color: var(--heading); background: #fff; border: 1px solid var(--line); border-radius: 8px; text-align: left; cursor: pointer; transition: border-color .18s ease, background .18s ease; }
+.bid-ai-user-attachment:hover,
+.bid-ai-user-attachment:focus-visible { background: var(--primary-soft); border-color: var(--primary-border); }
+.bid-ai-user-attachment:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.bid-ai-user-attachment img { width: 76px; height: 56px; flex: none; object-fit: contain; background: var(--bg); border-radius: 6px; }
+.bid-ai-message.user small.bid-ai-guide-label { margin: 0 0 3px; }
 
-.ai-source-active { position: relative; background: linear-gradient(90deg, rgba(var(--primary-rgb), .1), rgba(var(--primary-rgb), .03)); border-radius: 5px; box-shadow: inset 3px 0 0 var(--primary); }
-.ai-inline-candidate { margin: 12px 0 16px; padding: 12px; color: #17375e; background: linear-gradient(180deg, #fff, var(--primary-panel-bg)); border: 1.5px solid rgba(var(--primary-rgb), .38); border-radius: 12px; box-shadow: 0 10px 24px rgba(var(--primary-rgb), .12); font-family: "Microsoft YaHei", sans-serif; }
-.ai-inline-candidate.generating { border-style: dashed; }
-.ai-inline-candidate.generating .ai-candidate-actions { display: none; }
-.ai-candidate-head { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; color: var(--primary); font-size: 10px; font-weight: 700; }
-.ai-candidate-head .ai-tag { padding: 2px 7px; color: #fff; background: var(--primary); border-radius: 999px; font-size: 9px; }
-.ai-candidate-head .ai-note { margin-left: auto; color: #94a3b8; font-size: 9px; font-weight: 500; }
-.ai-candidate-body { padding: 10px 11px; color: #1f3a5f; background: rgba(255, 255, 255, .82); border: 1px solid rgba(var(--primary-rgb), .12); border-radius: 9px; font-size: 12px; line-height: 1.8; white-space: pre-wrap; }
-.ai-candidate-actions { margin-top: 10px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.ai-candidate-actions button { min-height: 30px; padding: 0 9px; display: inline-flex; align-items: center; gap: 5px; color: #475569; background: #fff; border: 1px solid var(--line); border-radius: 8px; font-size: 9px; font-weight: 700; }
-.ai-candidate-actions button:hover { color: var(--primary); background: var(--primary-soft); border-color: var(--primary-border); }
-.ai-candidate-actions button.primary { color: #fff; background: var(--primary); border-color: var(--primary); }
-.ai-candidate-actions button.danger:hover { color: #ef4444; background: rgba(239,68,68,.08); border-color: rgba(239,68,68,.28); }
-.ai-candidate-actions svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.bid-ai-image-dialog,
+.bid-ai-delete-dialog {
+  max-height: calc(100vh - 36px);
+  padding: 0;
+  overflow: auto;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(15, 23, 42, .2);
+}
+
+.bid-ai-image-dialog { width: min(1000px, calc(100vw - 36px)); }
+.bid-ai-delete-dialog { width: min(420px, calc(100vw - 36px)); }
+.bid-ai-image-dialog::backdrop,
+.bid-ai-delete-dialog::backdrop { background: rgba(15, 23, 42, .48); }
+.bid-ai-delete-dialog .layer-body { color: var(--muted); font-size: var(--font-size-body); overflow-wrap: anywhere; }
+.bid-ai-delete-dialog .layer-body strong { color: var(--heading); }
+.bid-ai-delete-dialog .layer-body p { margin: 6px 0 0; }
+.bid-ai-confirm-delete, .bid-ai-confirm-delete:hover { color: #b91c1c; background: var(--red-soft); border-color: var(--red); }
+.bid-ai-image-identity { min-width: 0; }
+.bid-ai-image-identity h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bid-ai-image-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.bid-ai-image-actions a { text-decoration: none; }
+.bid-ai-image-stage { min-height: 180px; padding: 18px; display: grid; place-items: center; background: var(--bg); }
+.bid-ai-image-stage img { display: block; max-width: 100%; max-height: calc(100vh - 152px); object-fit: contain; }
+.bid-ai-image-stage p { margin: 0; color: var(--muted); }
 
 body.bid-ai-resizing,
 body.bid-ai-resizing * { cursor: col-resize !important; user-select: none !important; }
+
+@media (min-width: 1181px) {
+  .bid-writing-page.bid-ai-open .project-workspace-main {
+    --bid-ai-reserved-width: min(var(--bid-ai-width), 50%);
+    width: calc(100% - 32px - var(--bid-ai-reserved-width));
+    margin-right: calc(16px + var(--bid-ai-reserved-width));
+  }
+  .bid-writing-page.bid-ai-resizing .project-workspace-main { transition: none; }
+}
 
 @media (max-width: 1440px) {
   .bid-writing-page { --bid-outline-width: 220px; }
@@ -729,6 +871,7 @@ body.bid-ai-resizing * { cursor: col-resize !important; user-select: none !impor
 
 .bid-doc-pages:focus { outline: none; }
 .bid-doc-pages ::selection { color: #0f2748; background: rgba(var(--primary-rgb), .24); }
+.bid-doc-pages ::highlight(bid-ai-edit-selection) { color: #0f2748; background: rgba(var(--primary-rgb), .24); }
 
 .bid-doc-page {
   position: relative;
@@ -922,244 +1065,83 @@ body.bid-ai-resizing * { cursor: col-resize !important; user-select: none !impor
   user-select: none;
 }
 
-.ai-source-active { background: rgba(var(--primary-rgb), .09); box-shadow: inset 3px 0 0 var(--primary); }
-.ai-inline-candidate { clear: both; margin: 16px 0 18px; font-family: "Microsoft YaHei", sans-serif; text-indent: 0; }
-.ai-inline-candidate .ai-candidate-body { max-height: 220px; overflow: auto; }
-
-.bid-ai-message.ai-process > .bid-ai-process-content {
+.bid-ai-draft-message > div,
+.bid-ai-thinking-message > div {
   width: calc(100% - 36px);
-  max-width: none;
   padding: 0;
   overflow: hidden;
-  background: transparent;
-  border: 0;
-}
-
-.bid-thinking-box {
-  overflow: hidden;
-  background: #fbfdff;
-  border: 1px solid var(--primary-border-soft);
+  background: #fff;
   border-radius: 12px;
-  transition: border-color .18s ease, box-shadow .18s ease;
 }
 
-.bid-thinking-box:hover { border-color: var(--primary-border); box-shadow: 0 7px 18px rgba(var(--primary-rgb), .06); }
-
-.bid-thinking-head {
-  width: 100%;
-  min-height: 42px;
-  padding: 8px 10px;
+.bid-ai-thinking summary {
+  padding: 10px 12px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  color: var(--heading);
-  background: #fff;
-  border: 0;
-  border-bottom: 1px solid #eaf0f8;
-  border-radius: 0;
-  text-align: left;
-}
-
-.bid-thinking-head:hover { color: var(--primary); background: var(--primary-panel-bg); }
-.bid-thinking-head strong { font-size: 10px; }
-.bid-thinking-head em { color: #7b8ba0; font-size: 8.5px; font-style: normal; font-variant-numeric: tabular-nums; }
-.bid-thinking-head svg { width: 14px; height: 14px; margin-left: auto; fill: none; stroke: currentColor; stroke-width: 1.8; transition: transform .18s ease; }
-.bid-thinking-box.collapsed .bid-thinking-head { border-bottom-color: transparent; }
-.bid-thinking-box.collapsed .bid-thinking-head svg { transform: rotate(-90deg); }
-
-.bid-thinking-spinner {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  border: 2px solid #dbeafe;
-  border-top-color: var(--primary);
-  border-radius: 50%;
-  animation: bid-thinking-spin .8s linear infinite;
-}
-
-.bid-thinking-spinner.done { background: var(--green); border: 4px solid #dcfce7; animation: none; }
-.bid-ai-message.ai-process.complete .bid-thinking-head { color: #166534; }
-.bid-ai-message.ai-process.stopped .bid-thinking-head { color: #b45309; }
-.bid-ai-message.ai-process.stopped .bid-thinking-spinner.done { background: var(--orange); border-color: #ffedd5; }
-
-.bid-ai-process-list { padding: 11px 13px 12px; display: grid; }
-.bid-thinking-box.collapsed .bid-ai-process-list { display: none; }
-
-.bid-ai-process-step {
-  position: relative;
-  min-width: 0;
-  padding-bottom: 11px;
-  display: grid;
-  grid-template-columns: 15px minmax(0, 1fr);
   gap: 8px;
+  color: var(--heading);
+  background: var(--primary-panel-bg);
+  cursor: pointer;
+  list-style: none;
 }
 
-.bid-ai-process-step:last-child { padding-bottom: 0; }
-.bid-ai-process-step:not(:last-child)::before { content: ""; position: absolute; left: 6px; top: 13px; bottom: 0; width: 1px; background: #dfe7f1; }
+.bid-ai-thinking summary::-webkit-details-marker { display: none; }
+.bid-ai-thinking summary svg { margin-left: auto; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.bid-ai-thinking[open] summary svg { transform: rotate(180deg); }
+.bid-ai-thinking-indicator { width: 13px; height: 13px; flex: none; border: 2px solid var(--primary-border-soft); border-top-color: var(--primary); border-radius: 50%; animation: bid-ai-thinking-spin .85s linear infinite; }
+.bid-ai-thinking.complete .bid-ai-thinking-indicator { border-color: var(--green); animation: none; }
+.bid-ai-thinking.stopped .bid-ai-thinking-indicator { border-color: var(--muted); animation: none; }
+.bid-ai-thinking ol { margin: 0; padding: 10px 12px; display: grid; gap: 9px; border-top: 1px solid var(--line); list-style: none; }
+.bid-ai-thinking li { display: grid; grid-template-columns: 8px 1fr; align-items: start; gap: 8px; color: var(--muted); }
+.bid-ai-thinking li i { width: 7px; height: 7px; margin-top: 7px; border: 1px solid currentColor; border-radius: 50%; }
+.bid-ai-thinking li.active strong,
+.bid-ai-thinking li.active i { color: var(--primary); }
+.bid-ai-thinking li.done i { color: var(--green); background: var(--green); }
+.bid-ai-thinking li span { display: block; font-size: var(--font-size-secondary); }
 
-.bid-ai-process-dot {
-  position: relative;
-  z-index: 1;
-  width: 13px;
-  height: 13px;
-  display: grid;
-  place-items: center;
-  color: #fff;
-  background: #cbd5e1;
-  border-radius: 50%;
-  font-size: 8px;
-  font-weight: 800;
+@keyframes bid-ai-thinking-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .bid-ai-thinking-indicator { animation: none; }
 }
 
-.bid-ai-process-step.active .bid-ai-process-dot { background: var(--primary); box-shadow: 0 0 0 4px rgba(var(--primary-rgb), .1); animation: bid-ai-process-pulse .9s ease-in-out infinite; }
-.bid-ai-process-step.done .bid-ai-process-dot { background: var(--green); animation: none; }
-.bid-ai-process-step strong,
-.bid-ai-process-step small { display: block; }
-.bid-ai-process-step strong { color: #264563; font-size: 9.5px; line-height: 1.35; }
-.bid-ai-process-step small { margin-top: 2px; color: #7b8ba0; font-size: 8.5px; line-height: 1.5; }
-.bid-ai-process-step.active strong { color: var(--primary); }
-.bid-ai-process-step.done strong { color: #166534; }
-
-.bid-ai-message.bid-ai-result-message > .bid-ai-result-card {
-  width: calc(100% - 36px);
-  max-width: none;
-  padding: 0;
-  overflow: hidden;
-  color: #40546b;
-  background: #fff;
-  border: 1px solid var(--primary-border-soft);
-  border-radius: 12px;
-  box-shadow: 0 8px 20px rgba(15, 23, 42, .05);
-}
-
-.bid-ai-result-card > header {
-  min-height: 45px;
-  padding: 9px 10px;
+.bid-ai-draft-head {
+  padding: 10px 12px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  background: linear-gradient(180deg, var(--primary-panel-bg), #fff);
-  border-bottom: 1px solid #eaf0f8;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--heading);
+  background: var(--primary-panel-bg);
+  border-bottom: 1px solid var(--line);
 }
 
-.bid-ai-result-card > header > div { min-width: 0; display: flex; align-items: center; gap: 7px; }
-.bid-ai-result-tag { padding: 3px 7px; color: #fff; background: var(--primary); border-radius: 999px; font-size: 8px; font-weight: 800; }
-.bid-ai-result-card > header strong { min-width: 0; overflow: hidden; color: var(--heading); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.bid-ai-result-card > header em { margin-left: auto; padding: 3px 7px; color: #b45309; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 999px; font-size: 8px; font-style: normal; white-space: nowrap; }
-
-.bid-ai-result-card > section { padding: 9px 10px; border-bottom: 1px solid #eef2f7; }
-.bid-ai-result-card > section > span { display: block; margin-bottom: 5px; color: #7b8ba0; font-size: 8px; font-weight: 700; }
-.bid-ai-result-card > section p { margin: 0; color: #40546b; font-size: 9px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
-.bid-ai-result-card > section.source p { max-height: 74px; padding: 7px 8px; overflow: auto; color: #64748b; background: #f8fafc; border-radius: 7px; }
-.bid-ai-result-card > section.generated { background: #fbfdff; }
-.bid-ai-result-card > section.generated p { max-height: 180px; padding: 8px 9px; overflow: auto; color: #17375e; background: #fff; border: 1px solid #dceafa; border-radius: 8px; font-size: 9.5px; line-height: 1.7; }
-.bid-ai-result-card > section.generated p.typing::after { content: ""; width: 1px; height: 1.1em; margin-left: 2px; display: inline-block; vertical-align: -.14em; background: var(--primary); animation: bid-ai-cursor-blink .75s steps(1) infinite; }
-.bid-ai-result-card > section.attachments p { color: var(--primary); }
-
-.bid-ai-result-actions { padding: 9px 10px; display: flex; align-items: center; justify-content: flex-end; gap: 6px; background: #fff; border-bottom: 1px solid #eef2f7; }
-.bid-ai-result-actions button { min-height: 28px; padding: 0 8px; display: inline-flex; align-items: center; gap: 5px; color: #526173; background: #fff; border: 1px solid var(--line); border-radius: 7px; font-size: 8.5px; font-weight: 700; }
-.bid-ai-result-actions button:hover { color: var(--primary); background: var(--primary-soft); border-color: var(--primary-border); }
-.bid-ai-result-actions button.danger:hover { color: #ef4444; background: rgba(239, 68, 68, .08); border-color: rgba(239, 68, 68, .28); }
-.bid-ai-result-actions button.primary { color: #fff; background: var(--primary); border-color: var(--primary); }
-.bid-ai-result-actions button:disabled { opacity: .42; cursor: not-allowed; }
-.bid-ai-result-actions svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.9; }
-
-.bid-ai-result-card > footer { min-height: 36px; padding: 7px 10px; display: flex; align-items: center; gap: 6px; color: #64748b; background: #f8fafc; font-size: 8px; }
-.bid-ai-result-card > footer span { display: inline-flex; align-items: center; gap: 6px; }
-.bid-ai-result-card > footer i { width: 6px; height: 6px; flex: none; background: var(--green); border-radius: 50%; }
-.bid-ai-result-card > footer em { margin-left: auto; color: #94a3b8; font-style: normal; white-space: nowrap; }
-.bid-ai-result-card.accepted > header em { color: #166534; background: #f0fdf4; border-color: #bbf7d0; }
-.bid-ai-result-card.discarded > header em { color: #64748b; background: #f1f5f9; border-color: #e2e8f0; }
-.bid-ai-result-card.discarded > footer i { background: #94a3b8; }
-.bid-ai-result-card.superseded > header em { color: #b45309; background: #fff7ed; border-color: #fed7aa; }
-.bid-ai-result-card.superseded > footer i { background: var(--orange); }
-
-.bid-ai-inline-status {
-  position: fixed;
-  left: 50%;
-  bottom: 44px;
-  z-index: 9200;
-  min-width: 430px;
-  max-width: min(620px, calc(100vw - 40px));
-  min-height: 50px;
-  padding: 8px 10px 8px 15px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: #17375e;
-  background: #fff;
-  border: 1px solid rgba(var(--primary-rgb), .28);
-  border-radius: 14px;
-  box-shadow: 0 16px 38px rgba(15, 23, 42, .16);
-  transform: translateX(-50%);
-}
-
-.bid-ai-inline-status.hidden { display: none; }
-body.bid-ai-open .bid-ai-inline-status { left: calc((100vw - var(--bid-ai-width) - 32px) / 2 + 16px); }
-.bid-ai-status-ring { width: 17px; height: 17px; flex: none; border: 2px solid rgba(var(--primary-rgb), .16); border-top-color: var(--primary); border-radius: 50%; animation: bid-thinking-spin .8s linear infinite; }
-.bid-ai-inline-status.done .bid-ai-status-ring { background: #22c55e; border-color: #22c55e; animation: none; }
-.bid-ai-inline-status strong { font-size: 12px; white-space: nowrap; }
-.bid-ai-inline-status > span:not(.bid-ai-status-ring) { color: #64748b; font-size: 10px; }
-.bid-ai-inline-status button { margin-left: auto; min-height: 32px; padding: 0 10px; color: #475569; background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; font-size: 10px; font-weight: 700; white-space: nowrap; }
-.bid-ai-inline-status button:hover { color: var(--primary); background: var(--primary-soft); border-color: var(--primary-border); }
-
-@keyframes bid-thinking-spin { to { transform: rotate(360deg); } }
-@keyframes bid-ai-process-pulse { 50% { transform: scale(.68); opacity: .55; } }
-@keyframes bid-ai-cursor-blink { 50% { opacity: 0; } }
-
-@media (max-width: 720px) {
-  .bid-ai-inline-status { left: 12px; right: 12px; min-width: 0; transform: none; }
-  body.bid-ai-open .bid-ai-inline-status { left: 12px; }
-  .bid-ai-inline-status > span:not(.bid-ai-status-ring) { display: none; }
-}
-
-/* AI editor typography: keep titles, body text and supporting copy aligned with the shared project panels. */
-.bid-writing-ai-panel .bid-ai-header strong { font-size: 14px; }
-.bid-writing-ai-panel .bid-ai-header div > span { font-size: 10px; }
-.bid-ai-welcome h4 { font-size: 16px; }
-.bid-ai-welcome p { font-size: 11.5px; line-height: 1.7; }
-.bid-ai-welcome-suggestions span { font-size: 11px; }
-.bid-ai-welcome-suggestions small { font-size: 9.5px; line-height: 1.5; }
-.bid-ai-target header > span { font-size: 10.5px; }
-.bid-ai-target strong { font-size: 12px; }
-.bid-ai-target p { font-size: 10.5px; line-height: 1.6; }
-.bid-writing-ai-panel .bid-ai-message > div { font-size: 11.5px; line-height: 1.7; }
-.bid-writing-ai-panel .bid-ai-message small { font-size: 10px; }
-.bid-ai-input-card textarea { font-size: 11.5px; line-height: 1.65; }
-.bid-ai-action-prefix { font-size: 10.5px; }
-.bid-ai-upload-tools button { font-size: 10px; }
-.bid-ai-input-card .bid-ai-send { font-size: 10.5px; }
-.bid-ai-attachment-file-icon { font-size: 9px; }
-.bid-ai-attachment-info strong { font-size: 10.5px; }
-.bid-ai-attachment-info span { font-size: 9px; }
-.bid-ai-chip-row button { font-size: 9.5px; }
-.bid-writing-ai-panel .bid-ai-composer-footer > span { font-size: 9px; }
-.bid-ai-user-attachment { font-size: 9.5px; }
-.bid-ai-user-attachment i { font-size: 8px; }
-.bid-thinking-head strong { font-size: 11.5px; }
-.bid-thinking-head em { font-size: 9.5px; }
-.bid-ai-process-step strong { font-size: 10.5px; line-height: 1.45; }
-.bid-ai-process-step small { font-size: 9.5px; line-height: 1.55; }
-.bid-ai-result-tag { font-size: 9.5px; }
-.bid-ai-result-card > header strong { font-size: 11.5px; }
-.bid-ai-result-card > header em { font-size: 9.5px; }
-.bid-ai-result-card > section > span { font-size: 9.5px; }
-.bid-ai-result-card > section p { font-size: 10.5px; line-height: 1.7; }
-.bid-ai-result-card > section.generated p { font-size: 11px; line-height: 1.75; }
-.bid-ai-result-actions button { font-size: 9.5px; }
-.bid-ai-result-card > footer { font-size: 9.5px; }
-.ai-candidate-head { font-size: 11.5px; }
-.ai-candidate-head .ai-tag { font-size: 10px; }
-.ai-candidate-head .ai-note { font-size: 10px; }
-.ai-candidate-body { font-size: 13px; }
-.ai-candidate-actions button { font-size: 10px; }
-.bid-ai-inline-status strong { font-size: 13px; }
-.bid-ai-inline-status > span:not(.bid-ai-status-ring) { font-size: 11px; }
-.bid-ai-inline-status button { font-size: 10.5px; }
-.ai-write-menu .menu-head { font-size: 10.5px; }
-.ai-write-menu .menu-head strong,
-.ai-write-menu .text strong { font-size: 12px; }
-.ai-write-menu .text em { font-size: 10px; line-height: 1.5; }
+.bid-ai-draft-head small { margin-top: 2px; }
+.bid-ai-draft-summary { cursor: pointer; list-style: none; }
+.bid-ai-draft-summary::-webkit-details-marker { display: none; }
+.bid-ai-draft-summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.bid-ai-draft-head-end { display: inline-flex; flex: none; align-items: center; gap: 8px; }
+.bid-ai-draft-arrow { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.bid-ai-draft-disclosure[open] .bid-ai-draft-arrow { transform: rotate(180deg); }
+.bid-ai-draft-status { flex: none; }
+.bid-ai-draft-message .bid-ai-draft-scope { display: block; padding: 9px 12px; color: var(--heading); font-weight: 650; border-bottom: 1px solid var(--line); }
+.bid-ai-draft-message p.bid-ai-draft-source { padding: 8px 12px; color: var(--muted); background: var(--bg); font-size: var(--font-size-secondary); }
+.bid-ai-draft-items { max-height: 350px; overflow: auto; }
+.bid-ai-draft-items.bid-ai-history-result { max-height: none; overflow: visible; }
+.bid-ai-result { display: grid; gap: 8px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bid-ai-result + .bid-ai-result { border-top: 1px solid var(--line); }
+.bid-ai-result-table { overflow-x: auto; }
+.bid-ai-result-table table { width: 100%; border-collapse: collapse; }
+.bid-ai-result-table th,
+.bid-ai-result-table td { padding: 5px 8px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.bid-ai-result-table th { color: var(--heading); background: var(--primary-panel-bg); }
+.bid-ai-chapter-subheading { color: var(--heading); }
+.bid-ai-draft-actions { padding: 0 12px 11px; display: flex; flex-wrap: wrap; gap: 6px; }
+.bid-ai-draft-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.bid-ai-analysis { padding: 10px 12px; }
+.bid-ai-analysis ol { margin: 7px 0; padding-left: 20px; }
+.bid-ai-analysis li + li { margin-top: 7px; }
+.bid-ai-analysis li strong { color: var(--heading); }
+.bid-ai-analysis li p { color: var(--muted); }
 
 @media (max-width: 1180px) {
   .bid-doc-page { padding: 58px 56px 70px; }
@@ -1521,26 +1503,10 @@ body.bid-ai-open .bid-ai-inline-status { left: calc((100vw - var(--bid-ai-width)
 .bid-editor-statusbar,
 .bid-editor-quality-status strong,
 .bid-editor-statusbar .zoom-control .zoom-value,
-.ai-write-menu .menu-head,
-.ai-write-menu .text em,
-.bid-ai-welcome p,
-.bid-ai-welcome-suggestions span,
-.bid-ai-welcome-suggestions small,
-.bid-ai-target header > span,
-.bid-ai-target p,
 .bid-writing-ai-panel .bid-ai-message small,
-.bid-ai-action-prefix,
 .bid-ai-attachment-info span,
 .bid-writing-ai-panel .bid-ai-composer-footer > span,
 .bid-ai-user-attachment,
-.ai-candidate-head,
-.ai-candidate-head .ai-note,
-.bid-thinking-head em,
-.bid-ai-process-step small,
-.bid-ai-result-card > header em,
-.bid-ai-result-card > section > span,
-.bid-ai-result-card > footer,
-.bid-ai-inline-status > span:not(.bid-ai-status-ring),
 .writing-generation-output-list small,
 .writing-generation-safety span,
 .quality-review-metrics span,
@@ -1574,21 +1540,9 @@ body.bid-ai-open .bid-ai-inline-status { left: calc((100vw - var(--bid-ai-width)
 .toolbar-select,
 .bid-editor-find input,
 .bid-editor-quality-status button,
-.ai-write-menu .menu-head strong,
-.ai-write-menu .text strong,
-.bid-ai-target strong,
 .bid-ai-input-card textarea,
 .bid-ai-upload-tools button,
 .bid-ai-attachment-info strong,
-.bid-ai-chip-row button,
-.ai-candidate-actions button,
-.bid-thinking-head strong,
-.bid-ai-process-step strong,
-.bid-ai-result-card > header strong,
-.bid-ai-result-card > section p,
-.bid-ai-result-card > section.generated p,
-.bid-ai-result-actions button,
-.bid-ai-inline-status button,
 .writing-generation-output-list strong,
 .writing-generation-safety strong,
 .quality-review-steps strong,
@@ -1607,10 +1561,6 @@ body.bid-ai-open .bid-ai-inline-status { left: calc((100vw - var(--bid-ai-width)
   font-size: var(--font-size-control);
 }
 
-.ai-write-menu .ico,
-.ai-candidate-head .ai-tag,
-.bid-ai-process-dot,
-.bid-ai-result-tag,
 .quality-step-index,
 .quality-review-steps em,
 .quality-issue-item .quality-issue-meta b,

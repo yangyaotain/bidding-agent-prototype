@@ -507,6 +507,33 @@ body.file-preview-page {
     #e7ecf2;
 }
 
+.is-ai-attachment-preview .preview-sidebar,
+.is-ai-attachment-preview .preview-toolbar { display: none; }
+.is-ai-attachment-preview .preview-load-state[data-attachment-state="loading"] .preview-state-dot { background: var(--primary); }
+.is-ai-attachment-preview .preview-load-state[data-attachment-state="notice"] .preview-state-dot { background: var(--orange); box-shadow: none; }
+.is-ai-attachment-preview .preview-back-btn { flex: none; }
+
+.attachment-preview-notice,
+.attachment-preview-text,
+.attachment-preview-sheet {
+  margin: 24px auto;
+  padding: 20px;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.attachment-preview-notice,
+.attachment-preview-text { width: min(920px, calc(100% - 32px)); }
+.attachment-preview-notice h2 { margin: 0 0 8px; color: var(--heading); font-size: 16px; }
+.attachment-preview-notice p { margin: 0; color: var(--muted); }
+.attachment-preview-text pre { margin: 0; font: inherit; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.attachment-preview-sheet { width: calc(100% - 32px); max-height: calc(100% - 48px); overflow: auto; }
+.attachment-preview-note { margin: 0 0 12px; color: var(--muted); font-size: var(--font-size-secondary); }
+.is-ai-attachment-preview .attachment-preview-table td { max-width: 30em; white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; cursor: text; }
+.attachment-preview-pdf { width: 100%; height: 100%; display: block; border: 0; }
+
 .preview-document-stage {
   min-width: 860px;
   min-height: 100%;

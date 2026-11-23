@@ -20,18 +20,14 @@
     versionDirty: false,
     baseVersionId: versionApi ? versionApi.getDraftBase(project, bidVersions) : "",
     saveTimer: 0,
-    selection: null,
     caretRange: null,
-    candidate: null,
-    aiAction: "",
-    aiThinking: false,
-    aiElapsedTimer: 0,
-    aiTypingTimer: 0,
-    aiStatusTimer: 0,
-    aiAttachments: [],
-    generationToken: 0,
+    aiSelectionRange: null,
+    aiSelectionReference: null,
+    aiChat: null,
+    aiChatsByDocument: new Map(),
+    aiChatToDelete: null,
+    aiAttachmentTabs: new Map(),
     zoom: 100,
-    aiWidth: 392,
     activePage: 1,
     outlineCollapsed: false,
     writingGeneration: null,
@@ -41,17 +37,7 @@
     focusedIssueId: "",
     qualityActionIssueId: ""
   };
-
-  const aiOperations = {
-    rewrite: { label: "改写", placeholder: "输入改写要求，例如：保留事实不变，表达更正式、更有条理" },
-    expand: { label: "扩写", placeholder: "输入扩写方向，例如：补充执行步骤，但不要新增企业事实或承诺" },
-    imitate: { label: "仿写", placeholder: "输入参考风格或结构要求，AI 将沿用已选对象的事实边界" },
-    polish: { label: "润色", placeholder: "输入润色目标，例如：专业、简洁，强化上下文衔接" },
-    shorten: { label: "缩写", placeholder: "输入需要保留的重点或字数要求" },
-    continue: { label: "续写", placeholder: "输入续写方向，AI 将从已选内容结尾继续展开" },
-    deep: { label: "深度写作", placeholder: "输入主题、结构和重点，结合已选对象整体梳理" },
-    custom: { label: "自定义处理", placeholder: "说明希望如何处理已选对象" }
-  };
+  let aiChatSequence = 0;
 
   const qualityStorageKey = "biddingQualityReview:v2:" + (project.id || "BID-202601-001");
   const manualReviewStorageKey = "biddingManualQualityReview:v1:" + (project.id || "BID-202601-001");
@@ -394,7 +380,7 @@
 
   function cleanDocumentClone(content) {
     const clone = content.cloneNode(true);
-    all(".doc-image-tools, .ai-inline-candidate", clone).forEach(function (element) { element.remove(); });
+    all(".doc-image-tools", clone).forEach(function (element) { element.remove(); });
     all(".quality-edit-slot", clone).forEach(function (element) {
       if (!(element.textContent || "").trim()) element.remove();
     });
@@ -406,18 +392,20 @@
       element.removeAttribute("data-placeholder");
     });
     all("mark.bid-find-hit", clone).forEach(function (element) { element.replaceWith(document.createTextNode(element.textContent || "")); });
-    all(".selected, .ai-source-active", clone).forEach(function (element) {
-      element.classList.remove("selected", "ai-source-active");
+    all(".selected", clone).forEach(function (element) {
+      element.classList.remove("selected");
     });
     return clone.innerHTML;
   }
 
-  function pagesForVersionSnapshot(documentId) {
+  function pagesForVersionSnapshot(documentId, fallbackVersionId) {
     if (documentId === state.activeId && pagesRoot()) {
       return all(".bid-page-content", pagesRoot()).map(cleanDocumentClone);
     }
     const stored = storedPageHtml(documentId);
     if (stored) return stored.slice();
+    const snapshot = fallbackVersionId && versionApi.loadSnapshot(project, fallbackVersionId, documentId);
+    if (snapshot) return snapshot;
     return (data[documentId].pages || []).map(function (page) { return page.html; });
   }
 
@@ -526,6 +514,7 @@
     renderBidVersionHistory();
     updateQualityReviewUI();
     setSaveState("saved", "已另存为 " + result.version.number);
+    validateAiChatDraft(state.aiChat);
     if (window.projectPrototype) window.projectPrototype.closeLayers();
     toast(result.version.number + " 已另存并切换为当前版本", "success");
     return true;
@@ -545,6 +534,7 @@
     state.versionDirty = true;
     state.dirty = false;
     renderDocument();
+    validateAiChatDraft(state.aiChat);
     renderBidVersionContext();
     renderBidVersionHistory();
     setSaveState("dirty", "已基于 " + version.number + " 加载内容 · 当前版本有未保存修改");
@@ -585,8 +575,39 @@
     return true;
   }
 
-  function saveCurrentVersion(showNotification) {
+  function finishCurrentVersionSave(currentVersion) {
+    state.baseVersionId = currentVersion.id;
+    state.dirty = false;
+    state.versionDirty = false;
+    if (state.writingGeneration && state.writingGeneration.status === "complete") {
+      state.writingGeneration.requiresCurrentSave = false;
+      saveWritingGenerationState();
+    }
+    refreshBidVersions();
+    renderBidVersionContext();
+    renderBidVersionHistory();
+    setSaveState("saved", "当前版本 " + currentVersion.number + " 已保存");
+    updateQualityReviewUI();
+  }
+
+  function saveCurrentVersion(showNotification, revision) {
     const currentVersion = baseBidVersion() || latestBidVersion();
+    if (revision) {
+      if (!currentVersion) return null;
+      const snapshots = {
+        technical: state.activeId === "technical" ? revision.pages : pagesForVersionSnapshot("technical", currentVersion.id),
+        business: state.activeId === "business" ? revision.pages : pagesForVersionSnapshot("business", currentVersion.id)
+      };
+      const passedCheck = state.quality && state.quality.status === "complete";
+      if (!versionApi.saveEditorRevision(project, currentVersion.id, state.activeId,
+        storagePrefix + state.activeId, snapshots, passedCheck)) return null;
+      window.clearTimeout(state.saveTimer);
+      revision.apply();
+      invalidatePassedQualityOnEdit(true);
+      updateWordCount();
+      finishCurrentVersionSave(currentVersion);
+      return baseBidVersion() || currentVersion;
+    }
     let saved = saveCurrentDocument(false);
     if (!versionApi || !currentVersion) saved = false;
     if (saved) {
@@ -605,18 +626,7 @@
           }
         });
         versionApi.setDraftBase(project, currentVersion.id);
-        state.baseVersionId = currentVersion.id;
-        state.dirty = false;
-        state.versionDirty = false;
-        if (state.writingGeneration && state.writingGeneration.status === "complete") {
-          state.writingGeneration.requiresCurrentSave = false;
-          saveWritingGenerationState();
-        }
-        refreshBidVersions();
-        renderBidVersionContext();
-        renderBidVersionHistory();
-        setSaveState("saved", "当前版本 " + currentVersion.number + " 已保存");
-        updateQualityReviewUI();
+        finishCurrentVersionSave(currentVersion);
       } else {
         setSaveState("dirty", "当前版本保存失败");
       }
@@ -637,7 +647,7 @@
       : '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4M12 16h.01"/></svg>' + label;
   }
 
-  function invalidatePassedQualityOnEdit() {
+  function invalidatePassedQualityOnEdit(versionAlreadySaved) {
     if (!state.quality || state.quality.status !== "complete") return;
     state.quality.status = "result";
     state.quality.score = 0;
@@ -647,7 +657,7 @@
     });
     saveQualityState();
     const version = baseBidVersion();
-    if (versionApi && version) {
+    if (versionApi && version && versionAlreadySaved !== true) {
       versionApi.update(project, version.id, {
         check: Object.assign({}, version.check || {}, {
           status: "result",
@@ -713,6 +723,7 @@
   }
 
   function renderDocument() {
+    dismissAiSelection();
     const doc = currentDocument();
     const stored = storedPageHtml(state.activeId);
     pagesRoot().innerHTML = doc.pages.map(function (page, index) {
@@ -722,9 +733,7 @@
     pagesRoot().setAttribute("aria-label", doc.name + " Word 编辑区");
     one("#currentPageStatus").textContent = "第 1 / " + doc.pageCount + " 页";
     state.activePage = 1;
-    state.selection = null;
     state.caretRange = null;
-    state.candidate = null;
     state.dirty = false;
     const baseVersion = baseBidVersion();
     if (state.versionDirty) setSaveState("dirty", "工作内容已自动保存 · 当前版本待保存");
@@ -733,15 +742,15 @@
     decorateQualityContent();
     applyZoom();
     updateWordCount();
-    updateAiTarget();
-    if (one("#bidAiComposer")) resetAiComposer(true);
+    one("#bidAiSubtitle").textContent = doc.fileName || doc.name;
     one("#bidDocumentCanvas").scrollTop = 0;
   }
 
   function switchDocument(documentId) {
     if (!data[documentId] || documentId === state.activeId) return;
     if (state.dirty) saveCurrentDocument(false);
-    removeCandidate();
+    const previousChats = state.aiChatsByDocument.get(state.activeId);
+    if (previousChats) previousChats.pages = pagesForVersionSnapshot(state.activeId);
     state.activeId = documentId;
     all(".bid-document-tab").forEach(function (button) {
       const active = button.getAttribute("data-document-id") === documentId;
@@ -751,11 +760,12 @@
     renderOutline();
     renderDocument();
     if (state.quality && state.quality.status === "reviewing") setEditorQualityLocked(true);
+    if (state.aiChat) ensureAiChat(one("#bidAiPanel").classList.contains("open"));
   }
 
   function updateWordCount() {
     const clone = pagesRoot().cloneNode(true);
-    all(".bid-page-number, .doc-image-tools, .ai-inline-candidate", clone).forEach(function (element) { element.remove(); });
+    all(".bid-page-number, .doc-image-tools", clone).forEach(function (element) { element.remove(); });
     const count = (clone.innerText || clone.textContent || "").replace(/\s+/g, "").length;
     one("#currentWordCount").textContent = count.toLocaleString("zh-CN") + " 字";
   }
@@ -1559,7 +1569,14 @@
       if (control) control.disabled = locked;
     });
     if (locked) {
+      dismissAiSelection();
       setSaveState("saving", lockedLabel || "检查版本已锁定");
+      for (const group of state.aiChatsByDocument.values()) {
+        for (const chat of group.chats) {
+          if (chat.run) completeAiRunDisplay(chat.run, true);
+          expireAiDraft("当前标书已锁定，之前的修改预览已失效。", chat);
+        }
+      }
       setAiPanel(false);
     } else if (!state.dirty) {
       const baseVersion = baseBidVersion();
@@ -1849,17 +1866,6 @@
     const range = selection.getRangeAt(0);
     if (!rangeInsideEditor(range)) return;
     state.caretRange = range.cloneRange();
-    const selectedText = selection.toString().trim();
-    if (selectedText) {
-      const page = nodeElement(range.startContainer).closest(".bid-doc-page");
-      state.selection = {
-        documentId: state.activeId,
-        range: range.cloneRange(),
-        text: selectedText,
-        pageNumber: page ? Number(page.getAttribute("data-page-number")) : state.activePage
-      };
-      updateAiTarget();
-    }
     updateToolbarState();
   }
 
@@ -1891,18 +1897,14 @@
     });
   }
 
-  function selectionIsReady() {
-    return Boolean(state.selection && state.selection.documentId === state.activeId && state.selection.text);
-  }
-
   function setAiPanel(open) {
     const panel = one("#bidAiPanel");
+    if (!open && state.aiChat) rememberAiChatScroll(state.aiChat);
     syncAiPanelTop();
     panel.classList.toggle("open", open);
     panel.setAttribute("aria-hidden", open ? "false" : "true");
     one("#bidAiLauncher").classList.toggle("hidden", open);
     document.body.classList.toggle("bid-ai-open", open && !panel.classList.contains("maximized"));
-    if (open && !one("#bidAiMessages").children.length && !state.aiAction) one("#bidAiWelcome").classList.remove("hidden");
   }
 
   function syncAiPanelTop() {
@@ -1912,372 +1914,984 @@
     if (document.body.style.getPropertyValue("--bid-ai-top") !== value) document.body.style.setProperty("--bid-ai-top", value);
   }
 
-  function updateAiTarget() {
-    const target = one("#bidAiTarget");
-    if (!selectionIsReady()) {
-      target.classList.add("hidden");
-      return;
+  const aiBlockSelector = "h1, h2, h3, h4, h5, h6, p, li, td, th";
+  const aiExcludedSelector = "[data-go-page], [contenteditable='false'], figure, script, style";
+
+  function aiTextParts(block) {
+    const parts = [];
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const lineBreak = node.nodeName === "BR";
+      const text = lineBreak ? "\n" : node.nodeType === Node.TEXT_NODE ? node.data : "";
+      const element = lineBreak ? node : node.parentElement;
+      if (text && !element.closest(aiExcludedSelector)) parts.push({ node: node, text: text, lineBreak: lineBreak });
     }
-    one("#bidAiTargetTitle").textContent = currentDocument().name + " · 第 " + state.selection.pageNumber + " 页 · 已选择 " + state.selection.text.length + " 字";
-    one("#bidAiTargetText").textContent = state.selection.text.slice(0, 180);
-    target.classList.toggle("hidden", !state.aiAction);
-    if (state.aiAction) one("#bidAiWelcome").classList.add("hidden");
+    return parts;
   }
 
-  function openAiForSelection() {
-    setAiPanel(true);
-  }
-
-  function normalizeCandidateText(text) {
-    return text.replace(/\s+/g, " ").replace(/\s+([，。；：！？])/g, "$1").trim();
-  }
-
-  function candidateText(action, source, request) {
-    const value = normalizeCandidateText(source);
-    if (action === "shorten") {
-      const sentences = value.split(/(?<=[。！？；])/).filter(Boolean);
-      return sentences.slice(0, Math.max(1, Math.min(3, sentences.length))).join("");
-    }
-    if (action === "expand") {
-      return value + " 执行过程中，将以采购文件和经人工确认的项目资料为依据，明确责任边界、过程记录与验收凭证；涉及人员、资质、业绩、报价、时效及量化指标的内容，均以最终确认结果为准。";
-    }
-    if (action === "polish") {
-      const polished = value.replace(/我公司/g, "本公司").replace(/进行/g, "开展").replace(/保证/g, "确保").replace(/可以/g, "可");
-      return polished + " 相关内容将以采购文件及经人工确认的项目资料为准，确保表述严谨、口径一致且可追溯。";
-    }
-    if (action === "imitate") {
-      return "围绕本章节既定目标，本公司将延续原文的专业表达与结构层次，系统说明" + value.replace(/[。！？]+$/, "") + "。相关事实、材料与承诺均以采购文件及人工确认内容为准。";
-    }
-    if (action === "continue") {
-      return value + " 在后续实施中，将按计划、执行、检查和改进的闭环推进，形成可追踪的过程记录，并在关键节点组织人工复核。";
-    }
-    if (action === "deep") {
-      return "本章节以采购要求为基线，从目标理解、实施路径、过程控制和成果验收四个层面展开。" + value + " 同时建立责任到人、节点可查、材料可追溯的执行机制；涉及资质、人员、业绩、报价及量化承诺的内容，必须引用已确认材料，不由 AI 自动补造。";
-    }
-    if (action === "custom" && request) {
-      return "根据“" + request.replace(/\s+/g, " ").slice(0, 48) + "”的处理要求，本段调整为：" + value + " 所涉事实、参数与承诺均保持原口径，并以原始材料及人工确认结果为准。";
-    }
-    const rewritten = value.replace(/我公司/g, "本公司").replace(/愿意/g, "同意").replace(/明白/g, "已充分知悉").replace(/进行/g, "开展");
-    return "本公司已充分理解本章节相关要求，将在保持原有事实、参数及承诺不变的前提下，按照采购文件约定有序落实。" + rewritten;
-  }
-
-  function candidateAnchor(range) {
-    const element = nodeElement(range.endContainer);
-    if (!element) return null;
-    const cell = element.closest("td, th");
-    if (cell) return cell.closest("table");
-    return element.closest("p, h1, h2, h3, h4, h5, h6, ul, ol, table, figure") || element.closest(".bid-page-content");
-  }
-
-  function clearSourceHighlight() {
-    all(".ai-source-active", pagesRoot()).forEach(function (element) { element.classList.remove("ai-source-active"); });
-  }
-
-  function markSelectedBlocks(range) {
-    clearSourceHighlight();
-    all("p, h1, h2, h3, h4, h5, h6, li, td, th", pagesRoot()).forEach(function (block) {
-      try {
-        if (range.intersectsNode(block)) block.classList.add("ai-source-active");
-      } catch (error) { /* ignore detached nodes */ }
+  function aiPageBlocks(page) {
+    return all(aiBlockSelector, page).flatMap(function (element) {
+      if (element.closest(aiExcludedSelector) || one(aiBlockSelector, element)) return [];
+      const text = aiTextParts(element).map(function (part) { return part.text; }).join("");
+      return text.trim() ? [{ element: element, text: text }] : [];
     });
   }
 
-  function removeCandidate() {
-    state.generationToken += 1;
-    state.aiThinking = false;
-    window.clearInterval(state.aiElapsedTimer);
-    window.clearInterval(state.aiTypingTimer);
-    state.aiElapsedTimer = 0;
-    state.aiTypingTimer = 0;
-    if (state.candidate && state.candidate.element) state.candidate.element.remove();
-    state.candidate = null;
-    clearSourceHighlight();
-  }
-
-  function candidateMarkup(text, action) {
-    return '<div class="ai-candidate-head"><span class="ai-tag">' + escapeHtml((aiOperations[action] || aiOperations.custom).label) + '</span><span>AI 候选内容</span><span class="ai-note">采纳前不会改动正文</span></div>' +
-      '<div class="ai-candidate-body">' + escapeHtml(text) + "</div>" +
-      '<div class="ai-candidate-actions"><button type="button" data-candidate-action="regenerate"><svg viewBox="0 0 24 24"><path d="M20 6v5h-5M4 18v-5h5"/><path d="M6 9a7 7 0 0 1 11-3l3 3M18 15a7 7 0 0 1-11 3l-3-3"/></svg>重新生成</button><button class="danger" type="button" data-candidate-action="discard"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>弃用</button><button class="primary" type="button" data-candidate-action="replace"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>采纳</button></div>';
-  }
-
-  function appendAiProcess(action) {
-    const messages = one("#bidAiMessages");
-    one("#bidAiWelcome").classList.add("hidden");
-    const message = document.createElement("div");
-    message.className = "bid-ai-message assistant ai-process";
-    message.innerHTML = '<span class="bid-ai-message-avatar"><svg viewBox="0 0 24 24"><path d="M12 3 9.8 8.8 4 11l5.8 2.2L12 19l2.2-5.8L20 11l-5.8-2.2L12 3z"/></svg></span>' +
-      '<div class="bid-ai-process-content"><section class="bid-thinking-box">' +
-        '<button class="bid-thinking-head" type="button" aria-expanded="true">' +
-          '<span class="bid-thinking-spinner"></span><strong>思考过程</strong><em class="bid-thinking-time">用时 0s</em>' +
-          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>' +
-        '</button>' +
-        '<div class="bid-ai-process-list">' +
-          '<div class="bid-ai-process-step active"><span class="bid-ai-process-dot">·</span><div><strong>解析写作意图</strong><small>识别“' + escapeHtml((aiOperations[action] || aiOperations.custom).label) + '”能力、用户要求与目标文本。</small></div></div>' +
-          '<div class="bid-ai-process-step"><span class="bid-ai-process-dot"></span><div><strong>理解章节上下文</strong><small>关联当前标书、页码及选区前后内容，确认表达位置。</small></div></div>' +
-          '<div class="bid-ai-process-step"><span class="bid-ai-process-dot"></span><div><strong>核对事实边界</strong><small>检查企业资质、人员、业绩、报价、参数和承诺不被虚构。</small></div></div>' +
-          '<div class="bid-ai-process-step"><span class="bid-ai-process-dot"></span><div><strong>组织并校验候选内容</strong><small>按投标文件语气生成文本，复核术语、结构和可采纳性。</small></div></div>' +
-        '</div>' +
-      '</section></div>';
-    messages.appendChild(message);
-    const box = one(".bid-thinking-box", message);
-    const head = one(".bid-thinking-head", message);
-    head.addEventListener("click", function () {
-      const collapsed = box.classList.toggle("collapsed");
-      head.setAttribute("aria-expanded", collapsed ? "false" : "true");
-    });
-    scrollAiChatToBottom();
-    return message;
-  }
-
-  function updateAiProcess(message, step) {
-    const rows = all(".bid-ai-process-step", message);
-    rows.forEach(function (row, index) {
-      row.classList.toggle("done", index < step);
-      row.classList.toggle("active", index === step);
-      const dot = one(".bid-ai-process-dot", row);
-      dot.textContent = index < step ? "✓" : index === step ? "·" : "";
-    });
-    if (step >= rows.length) {
-      const box = one(".bid-thinking-box", message);
-      const head = one(".bid-thinking-head", message);
-      message.classList.add("complete");
-      box.classList.add("collapsed");
-      head.setAttribute("aria-expanded", "false");
-      one(".bid-thinking-spinner", message).classList.add("done");
-    }
-    scrollAiChatToBottom();
-  }
-
-  function generateCandidate(action, request, attachments) {
-    if (!selectionIsReady()) {
-      toast("请先在正文中选择需要处理的章节或文字", "warning", "#bidAiPanel");
-      return;
-    }
-    if (state.aiThinking || state.aiTypingTimer) return;
-    removeCandidate();
-    const attachmentList = Array.isArray(attachments) ? attachments.slice() : [];
-    const sourceRange = state.selection.range.cloneRange();
-    const anchor = candidateAnchor(sourceRange);
-    if (!anchor) return;
-    markSelectedBlocks(sourceRange);
-    const sourceText = state.selection.text;
-    const text = candidateText(action, sourceText, request || "");
-    setAiPanel(true);
-    state.aiThinking = true;
-    const token = ++state.generationToken;
-    showAiInlineStatus("正在生成...", "AI 正在理解选区并组织候选内容", false);
-    const process = appendAiProcess(action);
-    const startedAt = Date.now();
-    window.clearInterval(state.aiElapsedTimer);
-    state.aiElapsedTimer = window.setInterval(function () {
-      if (token !== state.generationToken) return;
-      one(".bid-thinking-time", process).textContent = "用时 " + Math.max(1, Math.ceil((Date.now() - startedAt) / 1000)) + "s";
-    }, 250);
-    window.setTimeout(function () { if (token === state.generationToken) updateAiProcess(process, 1); }, 340);
-    window.setTimeout(function () { if (token === state.generationToken) updateAiProcess(process, 2); }, 680);
-    window.setTimeout(function () { if (token === state.generationToken) updateAiProcess(process, 3); }, 1020);
-    window.setTimeout(function () {
-      if (token !== state.generationToken) return;
-      updateAiProcess(process, 4);
-      const element = document.createElement("aside");
-      element.className = "ai-inline-candidate generating";
-      element.setAttribute("contenteditable", "false");
-      element.innerHTML = candidateMarkup(text, action);
-      anchor.insertAdjacentElement("afterend", element);
-      state.candidate = { element: element, text: text, action: action, range: sourceRange, anchor: anchor, request: request || "", attachments: attachmentList };
-      window.clearInterval(state.aiElapsedTimer);
-      state.aiElapsedTimer = 0;
-      one(".bid-thinking-time", process).textContent = "用时 " + Math.max(1, Math.ceil((Date.now() - startedAt) / 1000)) + "s";
-      showAiInlineStatus("AI 已生成候选内容", "请在正文或聊天窗口确认采纳、弃用或继续调整", true);
-      appendAiResult(action, request || "", sourceText, text, attachmentList, token, function () {
-        if (token !== state.generationToken) return;
-        state.aiThinking = false;
-        element.classList.remove("generating");
+  function aiDocumentBlocks(pages, selection) {
+    const blocks = [];
+    const sections = [];
+    pages.forEach(function (page, pageIndex) {
+      const pageNumber = Number(page.parentElement.dataset.pageNumber);
+      const tables = new Map();
+      aiPageBlocks(page).forEach(function ({ element, text }, blockIndex) {
+        const heading = /^H[1-6]$/.test(element.tagName);
+        if (heading) {
+          const level = Number(element.tagName[1]);
+          sections.length = level - 1;
+          sections.push({ title: text.trim(), key: blocks.length });
+        }
+        const cell = element.closest("td, th");
+        const table = cell?.closest("table");
+        let tableRows;
+        if (table) {
+          if (!tables.has(table)) {
+            tables.set(table, Array.from(table.rows, function (row) {
+              return Array.from(row.cells, function (item) {
+                return { header: item.tagName === "TH", cols: item.colSpan, rows: item.rowSpan, keys: [] };
+              });
+            }));
+          }
+          tableRows = tables.get(table);
+          tableRows[cell.parentElement.rowIndex][cell.cellIndex].keys.push(aiBlockKey({ pageIndex, blockIndex }));
+        }
+        blocks.push({
+          pageIndex: pageIndex, blockIndex: blockIndex, pageNumber: pageNumber, text: text,
+          sections: sections.filter(Boolean),
+          heading: heading,
+          paragraph: !heading && !table,
+          ...(tableRows ? { tableRows: tableRows } : {}),
+          ...(selection && selection.intersectsNode(element) ? { selected: aiSelectedOffsets(element, selection) } : {})
+        });
       });
-      const canvas = one("#bidDocumentCanvas");
-      const canvasRect = canvas.getBoundingClientRect();
-      const elementRect = element.getBoundingClientRect();
-      canvas.scrollTo({ top: Math.max(0, canvas.scrollTop + elementRect.top - canvasRect.top - (canvas.clientHeight / 2)), behavior: "smooth" });
-    }, 1420);
+    });
+    return blocks;
   }
 
-  function replaceWithCandidate() {
-    if (!state.candidate) return;
-    const candidate = state.candidate;
-    try {
-      const range = candidate.range;
-      range.deleteContents();
-      const node = document.createTextNode(candidate.text);
-      range.insertNode(node);
-      range.setStartAfter(node);
-      range.collapse(true);
-      state.caretRange = range.cloneRange();
-      restoreRange(range);
-      removeCandidate();
-      markDirty();
-      updateLatestAiResult("已采纳", "accepted");
-      appendAiMessage("assistant", "已采纳候选内容并替换原选区。", "正文已进入自动保存队列");
-      showAiInlineStatus("已采纳到正文", "AI 候选内容已写入当前标书", true, true);
-      resetAiComposer(true);
-      toast("AI 候选已采纳并替换选中内容");
-    } catch (error) {
-      toast("原选区已发生变化，请重新选择正文", "warning", "#bidAiTarget");
-      removeCandidate();
+  function aiSelectedOffsets(element, range) {
+    let offset = 0;
+    let start;
+    let end;
+    for (const { node, text, lineBreak } of aiTextParts(element)) {
+      if (lineBreak) {
+        const parent = node.parentNode;
+        const index = Array.prototype.indexOf.call(parent.childNodes, node);
+        if (range.comparePoint(parent, index) === 0 && range.comparePoint(parent, index + 1) === 0) {
+          if (start === undefined) start = offset;
+          end = offset + 1;
+        }
+      } else if (range.comparePoint(node, 0) <= 0 && range.comparePoint(node, text.length) >= 0) {
+        const from = range.startContainer === node ? range.startOffset : 0;
+        const to = range.endContainer === node ? range.endOffset : text.length;
+        if (to > from) {
+          if (start === undefined) start = offset + from;
+          end = offset + to;
+        }
+      }
+      offset += text.length;
     }
+    return start === undefined ? null : { start: start, end: end };
   }
 
-  function insertCandidateAfter() {
-    if (!state.candidate) return;
-    const paragraph = document.createElement("p");
-    paragraph.textContent = state.candidate.text;
-    state.candidate.anchor.insertAdjacentElement("afterend", paragraph);
-    removeCandidate();
-    markDirty();
-    updateLatestAiResult("已采纳", "accepted");
-    appendAiMessage("assistant", "已采纳候选内容并插入为新段落。", "正文已进入自动保存队列");
-    showAiInlineStatus("已采纳到正文", "AI 候选内容已写入当前标书", true, true);
-    resetAiComposer(true);
-    toast("AI 候选已采纳并插入正文");
-  }
-
-  function handleCandidateAction(type) {
-    if (state.aiThinking || state.aiTypingTimer) {
-      toast("候选内容仍在输出，请稍候");
+  function positionAiSelection() {
+    const box = one("#bidAiSelection");
+    const range = state.aiSelectionRange;
+    if (!range) return;
+    const canvas = one("#bidDocumentCanvas").getBoundingClientRect();
+    const panel = one("#bidAiPanel");
+    const panelLeft = panel.classList.contains("open") ? panel.getBoundingClientRect().left : Infinity;
+    const windowRight = document.documentElement.clientWidth - 12;
+    const right = Math.min(windowRight, panelLeft - 8);
+    const viewTop = Math.max(12, canvas.top, one(".topbar")?.getBoundingClientRect().bottom || 0);
+    const bottom = Math.min(window.innerHeight - 12, canvas.bottom);
+    const rects = Array.from(range.getClientRects()).filter(function (rect) {
+      return rect.width && rect.bottom > viewTop && rect.top < bottom && rect.left < right && rect.right > canvas.left;
+    });
+    if (!rects.length && !state.aiSelectionReference) {
+      box.classList.add("hidden");
       return;
     }
-    if (type === "accept" || type === "replace") {
-      replaceWithCandidate();
-      return;
+    box.classList.remove("hidden");
+    const { width, height } = box.getBoundingClientRect();
+    const firstRect = rects[0];
+    const lastRect = rects[rects.length - 1];
+    const leftLimit = Math.max(12, canvas.left);
+    const rightLimit = right - leftLimit >= width ? right : windowRight;
+    let left = Math.max(12, Math.min(rightLimit - width, Math.max(leftLimit, firstRect?.left || leftLimit)));
+    const above = (firstRect?.top ?? viewTop) - height - 8;
+    const below = (lastRect?.bottom ?? viewTop) + 8;
+    const maxTop = Math.max(viewTop, bottom - height);
+    let top = above >= viewTop ? above : Math.min(below, maxTop);
+    if (state.aiSelectionReference && firstRect) {
+      const besideRight = Math.max(...rects.map(function (rect) { return rect.right; })) + 8;
+      const besideLeft = Math.min(...rects.map(function (rect) { return rect.left; })) - width - 8;
+      const beside = besideRight + width <= right ? besideRight : besideLeft >= leftLimit ? besideLeft : null;
+      if (beside !== null) {
+        left = beside;
+        top = Math.max(viewTop, Math.min(firstRect.top, maxTop));
+      }
     }
-    if (type === "insert") {
-      insertCandidateAfter();
-      return;
-    }
-    if (type === "discard") {
-      removeCandidate();
-      updateLatestAiResult("已弃用", "discarded");
-      appendAiMessage("assistant", "已弃用本次候选内容，正文保持不变。", "可以调整要求后重新发起生成");
-      showAiInlineStatus("已弃用候选内容", "正文内容保持不变", true, true);
-      toast("已弃用 AI 候选内容");
-      return;
-    }
-    if (type === "regenerate" && state.candidate) {
-      const candidate = state.candidate;
-      updateLatestAiResult("已重新生成", "superseded");
-      generateCandidate(candidate.action, candidate.request || "", candidate.attachments || []);
-      toast("正在重新生成候选内容");
-    }
+    box.style.left = Math.round(left) + "px";
+    box.style.top = Math.round(top) + "px";
   }
 
-  function updateLatestAiResult(status, className) {
-    const cards = all(".bid-ai-result-card", one("#bidAiMessages"));
-    const card = cards[cards.length - 1];
-    if (!card) return;
-    card.classList.remove("accepted", "discarded", "superseded");
-    if (className) card.classList.add(className);
-    const statusElement = one("header > em", card);
-    if (statusElement) statusElement.textContent = status;
-    const footerState = one("footer > span", card);
-    if (footerState) footerState.innerHTML = "<i></i>" + escapeHtml(status === "已采纳" ? "已写入正文" : status === "已弃用" ? "正文保持不变" : "已生成新候选");
-    all("[data-ai-result-action]", card).forEach(function (button) { button.disabled = true; });
+  function updateAiSelectionTrigger() {
+    if (state.aiSelectionReference) return;
+    const selection = window.getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    const valid = range && !range.collapsed && rangeInsideEditor(range) &&
+      editableAiVersion(baseBidVersion()) && selection.toString().trim();
+    state.aiSelectionRange = valid ? range.cloneRange() : null;
+    one("#bidAiSelection").classList.toggle("hidden", !valid);
+    if (valid) positionAiSelection();
   }
 
-  function appendAiMessage(role, text, note) {
-    one("#bidAiWelcome").classList.add("hidden");
-    const messages = one("#bidAiMessages");
+  function dismissAiSelection() {
+    window.CSS?.highlights?.delete("bid-ai-edit-selection");
+    state.aiSelectionRange = null;
+    state.aiSelectionReference = null;
+    one("#bidAiSelection").classList.add("hidden");
+    one("#bidAiSelectionForm").classList.add("hidden");
+    const trigger = one("#bidAiSelectionTrigger");
+    trigger.classList.remove("hidden");
+    trigger.setAttribute("aria-expanded", "false");
+    one("#bidAiSelectionInput").value = "";
+    one("#bidAiSelectionSend").disabled = true;
+    one("#bidAiSelectionError").classList.add("hidden");
+  }
+
+  function openAiSelection() {
+    const range = state.aiSelectionRange;
+    const version = currentAiVersion();
+    if (!range || !rangeInsideEditor(range) || !editableAiVersion(version)) {
+      dismissAiSelection();
+      return;
+    }
+    const pages = all(".bid-page-content", pagesRoot());
+    const segments = aiDocumentBlocks(pages, range).filter(function (block) { return block.selected; });
+    if (!segments.length || one("table, figure, img:not(.doc-stamp)", range.cloneContents())) {
+      toast("请框选可编辑正文，表格、图片请单独处理。", "warning", "#bidAiSelectionTrigger");
+      return;
+    }
+    const first = segments[0];
+    const last = segments[segments.length - 1];
+    const section = first.sections[first.sections.length - 1]?.title;
+    const pageLabel = "第 " + first.pageNumber + (first.pageNumber === last.pageNumber ? "" : "–" + last.pageNumber) + " 页";
+    const location = [currentDocument().fileName || currentDocument().name, section, pageLabel].filter(Boolean).join(" · ");
+    state.aiSelectionReference = {
+      documentId: state.activeId, versionId: version.id, pages: pages.map(cleanDocumentClone), segments: segments,
+      location: location, text: segments.map(function (block) { return block.text.slice(block.selected.start, block.selected.end); }).join("\n")
+    };
+    if (window.CSS?.highlights && typeof Highlight === "function") {
+      window.CSS.highlights.set("bid-ai-edit-selection", new Highlight(range));
+      window.getSelection()?.removeAllRanges();
+    }
+    const trigger = one("#bidAiSelectionTrigger");
+    trigger.setAttribute("aria-expanded", "true");
+    trigger.classList.add("hidden");
+    one("#bidAiSelectionMeta").textContent = location;
+    one("#bidAiSelectionForm").classList.remove("hidden");
+    positionAiSelection();
+    one("#bidAiSelectionInput").focus({ preventScroll: true });
+  }
+
+  function sendAiSelection(event) {
+    event.preventDefault();
+    const request = one("#bidAiSelectionInput").value.trim();
+    let reference = state.aiSelectionReference;
+    if (!request || !reference) return;
+    const version = currentAiVersion();
+    let error = "";
+    if (!editableAiVersion(version)) {
+      error = "当前版本不可编辑。";
+    } else if (state.aiChat?.run) {
+      error = "正在生成上一条预览。";
+    } else if (!matchesAiDraft(reference, version, pagesForVersionSnapshot(state.activeId))) {
+      reference = reference.documentId === state.activeId ? rebindAiReference(reference, aiDocumentBlocks(all(".bid-page-content", pagesRoot()))) : null;
+      if (!reference) error = "请重新框选要修改的正文。";
+    }
+    if (error) {
+      one("#bidAiSelectionError").textContent = error;
+      one("#bidAiSelectionError").classList.remove("hidden");
+      positionAiSelection();
+      return;
+    }
+    dismissAiSelection();
+    openAiAssistant(false);
+    collapseAiResults(state.aiChat);
+    appendAiUserMessage(request, [], false, reference);
+    startAiRun(request, [], version, false, reference);
+    one("#bidAiInput").focus({ preventScroll: true });
+  }
+
+  function normalizeAiScope(value) {
+    return value.toLowerCase()
+      .replace(/[\s、.．：:，,。“”「」『』《》"'（）()\/\\-]/g, "")
+      .replace(/第([一二三四五六七八九十]+)章/g, function (_, number) { return "第" + aiOrdinal(number) + "章"; });
+  }
+
+  function aiOrdinal(value) {
+    if (/^\d+$/.test(value)) return Number(value);
+    const digits = "零一二三四五六七八九";
+    if (!value.includes("十")) return digits.indexOf(value);
+    const [tens, ones] = value.split("十");
+    return (tens ? digits.indexOf(tens) : 1) * 10 + (ones ? digits.indexOf(ones) : 0);
+  }
+
+  function aiScopedBlocks(blocks, context, guide = "") {
+    const scope = normalizeAiScope(context);
+    const guideScope = normalizeAiScope(guide);
+    const pagePattern = /第\s*(\d+)\s*页|\bP\s*(\d+)(?!\d)/i;
+    const sections = new Map();
+    blocks.forEach(function (block) {
+      block.sections.forEach(function (section) {
+        if (sections.has(section.key)) return;
+        const title = normalizeAiScope(section.title);
+        const chapter = title.match(/^第\d+章/);
+        const shortTitle = title.replace(/^(?:第\d+章|[一二三四五六七八九十]+|\d+(?=[\u4e00-\u9fff]))/, "");
+        const scoreFor = function (target) {
+          if (title.length > 1 && target.includes(title)) return title.length + 100;
+          if (shortTitle.length > 2 && target.includes(shortTitle)) return shortTitle.length + 50;
+          return chapter && target.includes(chapter[0]) ? chapter[0].length : 0;
+        };
+        const guideScore = scoreFor(guideScope);
+        const score = guideScore ? guideScore + 1000 : scoreFor(scope);
+        if (score) sections.set(section.key, { score: score, section: section });
+      });
+    });
+    const ranked = Array.from(sections.entries()).sort(function (left, right) { return right[1].score - left[1].score; });
+    const best = ranked[0];
+    const page = guide.match(pagePattern) || (best && best[1].score > 1000 ? null : context.match(pagePattern));
+    const pageNumber = page ? Number(page[1] || page[2]) : 0;
+    const pageBlocks = pageNumber ? blocks.filter(function (block) { return block.pageNumber === pageNumber; }) : blocks;
+    let matched = best ? ranked.filter(function (entry) {
+      return entry[1].score === best[1].score && pageBlocks.some(function (block) {
+        return block.sections.some(function (section) { return section.key === entry[0]; });
+      });
+    }) : [];
+    const requestedChapter = guideScope.match(/第\d+章/)?.[0] || scope.match(/第\d+章/)?.[0];
+    if (matched.length > 1 && requestedChapter) {
+      const inChapter = matched.filter(function ([key]) {
+        return pageBlocks.some(function (block) {
+          return block.sections.some(function (section) { return section.key === key; }) &&
+            normalizeAiScope(block.sections[0].title).startsWith(requestedChapter);
+        });
+      });
+      if (inChapter.length) matched = inChapter;
+    }
+    if (matched.length > 1) return { message: "找到多个同名章节，请再告诉我页码或完整章节名。" };
+    if (matched.length === 1) {
+      const [key, { section }] = matched[0];
+      const scopedBlocks = pageBlocks.filter(function (block) {
+        return block.sections.some(function (item) { return item.key === key; });
+      });
+      const path = scopedBlocks[0].sections.slice(0, scopedBlocks[0].sections.findIndex(function (item) { return item.key === key; }) + 1);
+      return { blocks: scopedBlocks, located: true, section: section, path: path };
+    }
+    if (best || /第\d+章/.test(scope) || /[“「『《][^”」』》]+[”」』》]/.test(context)) {
+      return { message: "没有找到指定章节，请告诉我准确的章节名或页码。" };
+    }
+    return { blocks: pageBlocks, located: Boolean(page) || /全文|全篇|整个文件|整份标书/.test(context) };
+  }
+
+  function aiQuotedText(value) {
+    const match = value.match(/^(?:“([^”]*)”|「([^」]*)」|『([^』]*)』|"([^"]*)")$/);
+    return match ? match.slice(1).find(function (part) { return part !== undefined; }) : value;
+  }
+
+  const aiParagraphPosition = /最后一段|第\s*([一二三四五六七八九十\d]+)\s*段|首段|开头|末尾/;
+  const aiConciseIntent = /精简|简洁|简化|压缩|简练|缩减|简写|简短|缩短|简(?:单|要)(?:地)?(?:描述|说明|概括|一?点|些)/;
+  const aiRewriteIntent = /重写|重新(?:编写|组织|生成|写)|改写/;
+
+  function parseAiEdit(request) {
+    const quotedPair = request.match(/^(.*?)(?:把|将)(.*?(?:“[^”]+”|「[^」]+」|『[^』]+』|"[^"]+"))\s*(统一(?:替换为|改为)|替换为|替换成|改成|改为|修改为|换成)(.+)$/s);
+    const pair = quotedPair || request.match(/^(.*?)(?:把|将)(.+?)\s*(统一(?:替换为|改为)|替换为|替换成|改成|改为|修改为|换成)(.+)$/s);
+    if (pair) {
+      const left = pair[2].trim();
+      const quoted = left.match(/(?:“[^”]+”|「[^」]+」|『[^』]+』|"[^"]+")$/);
+      const position = left.match(aiParagraphPosition);
+      const paragraph = !quoted && position && position.index + position[0].length === left.length ? position[0] : "";
+      const target = quoted || (paragraph ? position : null);
+      const context = pair[1] + (target ? left.slice(0, target.index) : "");
+      const replacement = aiQuotedText(pair[4].trim().replace(/([”」』"])[。！!]+$/, "$1"));
+      return { context: context, source: paragraph ? "" : aiQuotedText(quoted ? quoted[0] : left),
+        paragraph: paragraph, replacement: replacement,
+        all: /全部|所有|统一/.test(context + pair[3]) };
+    }
+    const addition = request.match(/^(.*?)(?:补充|添加|加入)\s*(“[^”]+”|「[^」]+」|『[^』]+』|"[^"]+")[。！!]*$/s);
+    if (addition) return { context: addition[1], append: aiQuotedText(addition[2]) };
+    const chapterRequest = /第\s*[一二三四五六七八九十\d]+\s*章|整章|本章/.test(request);
+    const rewrite = aiRewriteIntent.test(request);
+    const concise = aiConciseIntent.test(request);
+    if (/分析|解读|概括|总结|看看/.test(request) && !rewrite && !/修改|调整|编写|优化|精简|缩减|压缩/.test(request)) {
+      return { context: request, analysis: true };
+    }
+    if (rewrite || /梳理/.test(request) || (chapterRequest && /整理|编写|修改|调整|优化|完善/.test(request))) {
+      return { context: request, chapter: true, rewrite: rewrite };
+    }
+    const style = concise ? "concise" : /润色|正式|书面|措辞/.test(request) ? "formal" : "";
+    if (style) return { context: request, style: style };
+    return /^(?:请)?(?:帮我|帮忙)?(?:调整|修改|整理|优化|改一改)(?:一下|下)?[。！!]*$/.test(request)
+      ? { context: request, chapter: true } : null;
+  }
+
+  function aiStyleReplacements(text, style) {
+    const phrases = style === "concise" ? {
+      "在实际实施过程中": "实施时", "在实施过程中": "实施时", "在此基础之上": "在此基础上",
+      "为了能够": "为", "以此来": "以", "并且还": "并", "进行相关的": "开展",
+      "进行核对": "核对", "进行检查": "检查", "进行分析": "分析", "进行维护": "维护", "进行处理": "处理",
+      "本节先梳理": "先梳理", "本节按": "按", "本节归纳": "归纳",
+      "本节承接前面的系统和流程分析，按现有问题归纳优化建议。": "结合系统与流程分析，归纳优化建议。"
+    } : {
+      "我公司": "本公司", "我方会": "我方将", "我们会": "本公司将", "可以": "可", "根据实际的情况": "根据实际情况"
+    };
+    return Array.from(text.matchAll(new RegExp(Object.keys(phrases).join("|"), "g")), function (match) {
+      return { start: match.index, end: match.index + match[0].length, text: phrases[match[0]] };
+    });
+  }
+
+  function aiCondensedText(text) {
+    return aiEditedText(text, aiStyleReplacements(text, "concise"))
+      .replace(/根据([^，。；\n]{1,14})划分为/g, "按$1分为")
+      .replace(/等多个独立系统\/服务模块/g, "等独立模块")
+      .replace(/接口稳定性与数据一致性是运维关键/g, "运维重点是接口稳定与数据一致")
+      .replace(/大量使用报文[（(]EDI[）)]、API 接口进行数据交换/g, "主要通过 EDI 和 API 交换数据")
+      .replace(/依赖消息队列进行异步任务处理[（(]如([^）)]+)[）)]/g, "依赖消息队列异步处理$1等任务")
+      .replace(/进行数据交换/g, "交换数据")
+      .replace(/（存在远程代码执行高危漏洞）/g, "（高危远程代码执行漏洞）")
+      .replace(/（存在多个反序列化漏洞）/g, "（多项反序列化漏洞）")
+      .replace(/（存在(XXE、文件删除漏洞)）/g, "（$1）")
+      .replace(/^关键角色按职责和使用模块整理如下。\n/, "");
+  }
+
+  function aiPassageStyleReplacements(text, style) {
+    if (style !== "concise") return aiStyleReplacements(text, style);
+    const condensed = aiCondensedText(text);
+    return condensed === text ? [] : [aiSelectionReplacement(text, condensed, 0)];
+  }
+
+  function aiKnowledgeReference(paragraphs) {
+    const text = paragraphs.map(function (block) { return block.text; }).join("\n");
+    const topics = ["巡检", "监控", "故障", "发布", "测试", "应急", "服务报告", "数据迁移", "备份", "恢复", "整改"];
+    const candidates = (window.KnowledgePrototypeData?.solutionRecords || []).flatMap(function (record) {
+      if (record.lifecycleState !== "active" || record.parseStatus !== "stored" || record.validityLabel !== "可复用" || !record.summary) return [];
+      const points = record.summary.split(/[、，；。]|和/).filter(function (point) {
+        return topics.some(function (topic) { return text.includes(topic) && point.includes(topic); });
+      });
+      return points.length ? [{ name: record.name, version: record.version, points: points }] : [];
+    });
+    return candidates.sort(function (left, right) { return right.points.length - left.points.length; })[0] || null;
+  }
+
+  function aiRewrittenParagraph(block, knowledge) {
+    const text = block.text;
+    if (block.sections.some(function (item) { return normalizeAiScope(item.title).endsWith("关键用户角色"); })) {
+      // Reassemble the role rows that were flattened into paragraphs when the sample PDF was imported.
+      const operation = knowledge?.points.some(function (point) { return /故障|发布/.test(point); })
+        ? "系统运维人员：承担系统监控和数据维护，并负责故障处置与版本发布。使用全部后台系统及数据库。"
+        : "系统运维人员：负责系统监控、故障处理、数据维护和版本发布。使用全部后台系统及数据库。";
+      const roles = text
+        .replace(/^角色\s+核心职责\s+使用系统模块(?=船公司\/)/, "关键角色按职责和使用模块整理如下。\n")
+        .replace(/船公司\/\s*维护船舶信息、提交空\/重箱计划、放\s*进口业务系统、出口业务船代\s*单管理\s*系统接口/, "船公司与船代：维护船舶信息、提交空箱和重箱计划并管理放单。使用进口业务系统及出口业务系统接口。\n")
+        .replace(/货主\/货\s*办理装箱单、空箱单、支付费用、车\s*预录入系统、车辆预约系代\s*辆预约、查询箱动态\s*统、App/, "货主与货代：办理装箱单和空箱单，支付费用、预约车辆并查询箱动态。使用预录入系统、车辆预约系统和 App。\n")
+        .replace(/车队\/司\s*车辆预约、提箱还箱、支付相关费用\s*车辆预约系统、App、进口机\s*\/出口接口/, "车队与司机：预约车辆、提箱还箱并支付相关费用。使用车辆预约系统、App 及进出口接口。")
+        .replace(/系统运\s*系统监控、故障处理、数据维护、版维人员\s*本发布\s*全部后台系统及数据库/, operation);
+      if (roles !== text) return roles;
+    }
+    const polished = aiEditedText(text, aiStyleReplacements(text, "formal"));
+    return aiCondensedText(polished).replace(/([。！？])(?=[\p{L}\p{N}])/gu, "$1\n");
+  }
+
+  function aiEditedText(text, replacements) {
+    return replacements.slice().reverse().reduce(function (result, edit) {
+      return result.slice(0, edit.start) + edit.text + result.slice(edit.end);
+    }, text);
+  }
+
+  function aiBlockKey(block) {
+    return block.pageIndex + ":" + block.blockIndex;
+  }
+
+  function aiChapterGroups({ section, blocks }, includeTables = false) {
+    const groups = new Map();
+    for (const block of blocks) {
+      const depth = block.sections.findIndex(function (item) { return item.key === section.key; });
+      const group = block.sections[depth + 1] || section;
+      if (!groups.has(group.key)) groups.set(group.key, { title: group.title, blocks: [] });
+      if (block.paragraph || (includeTables && block.tableRows) || (block.heading && block.sections[block.sections.length - 1].key !== group.key)) {
+        groups.get(group.key).blocks.push(block);
+      }
+    }
+    return Array.from(groups.values()).filter(function (group) { return group.blocks.length; });
+  }
+
+  function aiChapterDraft(scoped, groups = aiChapterGroups(scoped, true), knowledge = null) {
+    const { section, blocks, path } = scoped;
+    return { title: section.title, groups: groups, firstPage: blocks[0].pageNumber, lastPage: blocks.at(-1).pageNumber,
+      path: path.map(function (item) { return item.title; }), knowledge: knowledge };
+  }
+
+  function createAiAnalysis(location) {
+    if (!location.section) return { message: "请选择要分析的章节。" };
+    const groups = aiChapterGroups(location).map(function (group) {
+      const text = group.blocks.find(function (block) { return block.paragraph; })?.text || "";
+      const first = text.split(/[。\n]/, 1)[0].trim();
+      return { title: group.title, excerpt: first.length > 100 ? first.slice(0, 100) + "…" : first };
+    });
+    if (!groups.length) return { message: "当前章节没有可分析的正文。" };
+    return { analysis: { title: location.section.title, groups: groups } };
+  }
+
+  function createAiChapterPlan(scoped, paragraphs, instruction, paragraphTarget) {
+    if (!scoped.section || !paragraphs.length) return {};
+
+    const { section } = scoped;
+    const { focus, rewrite } = instruction;
+    const wantsKnowledge = /知识库/.test(instruction.context) && !/(?:不|无需|不用|不要)(?:再)?(?:参考|引用|使用)知识库/.test(instruction.context);
+    const knowledge = wantsKnowledge ? aiKnowledgeReference(paragraphs) : null;
+    const introductions = !rewrite && normalizeAiScope(section.title) === "第1章系统理解" ? {
+      "现有系统技术栈与架构深度分析": "本节先梳理后端框架与中间件，再说明系统的模块划分和架构特点。",
+      "核心业务流程与数据流分析": "本节按用户角色、关键业务流程、模块交互与数据流展开，说明各环节之间的关系。",
+      "运维挑战与关键点识别": "本节归纳当前运维面临的问题，并梳理需要重点关注的环节。",
+      "前瞻性优化建议": "本节承接前面的系统和流程分析，按现有问题归纳优化建议。"
+    } : {};
+    const edits = [];
+    const visibleGroups = aiChapterGroups(scoped, true);
+    const focusedGroup = focus && visibleGroups.find(function (group) {
+      return normalizeAiScope(group.title).includes(normalizeAiScope(focus));
+    });
+    for (const group of visibleGroups) {
+      const content = group.blocks.filter(function (block) { return block.paragraph; });
+      const summary = introductions[normalizeAiScope(group.title).replace(/^[一二三四五六七八九十]+/, "")] || "";
+      const shortSummary = aiEditedText(summary, aiStyleReplacements(summary, "concise"));
+      const focusNote = "本次重点整理问题描述与后续核查要点的对应关系。";
+      content.forEach(function (block, index) {
+        if (!paragraphs.includes(block)) return;
+        const rewritten = rewrite ? aiRewrittenParagraph(block, knowledge) : block.text;
+        const replacements = rewritten === block.text ? aiStyleReplacements(block.text, "concise") :
+          [aiSelectionReplacement(block.text, rewritten, 0)];
+        if (index === 0) {
+          const notes = [];
+          if (summary && !block.text.includes(summary) && !block.text.includes(shortSummary)) notes.push(summary);
+          if (focusedGroup === group && !block.text.includes(focusNote)) notes.push(focusNote);
+          if (notes.length) replacements.unshift({ start: 0, end: 0, text: notes.join("") + "\n" });
+        }
+        if (replacements.length) {
+          edits.push(Object.assign({}, block, { replacements: replacements, after: aiEditedText(block.text, replacements) }));
+        }
+      });
+    }
+    if (!edits.length) return {};
+    return { edits: edits, chapter: aiChapterDraft(scoped, visibleGroups, knowledge), previewBlocks: paragraphTarget ? [paragraphTarget] : null };
+  }
+
+  function createAiEditPlan(instruction, blocks, scope, previous, documentId) {
+    const context = instruction.context + " " + scope;
+    const otherFile = documentId === "technical" ? "商务标" : "技术标";
+    if (context.includes(otherFile)) return { otherDocument: true, message: "切换到" + otherFile + "后可生成预览。" };
+    let location = aiScopedBlocks(blocks, context, scope);
+    if (instruction.chapter && previous?.chapter && !location.located && !location.message) {
+      location = aiScopedBlocks(blocks, previous.chapter.title);
+    }
+    if (instruction.analysis) return createAiAnalysis(location);
+    const relative = /^(请)?(再|更|继续|上个版本|这版)/.test(instruction.context);
+    const implicitScope = !location.located && !location.message && !aiParagraphPosition.test(context);
+    let refinementKeys;
+    if (instruction.style && previous?.chapter && location.located && !aiParagraphPosition.test(context)) {
+      const chapterKeys = new Set(previous.chapter.groups.flatMap(function (group) { return group.blocks.map(aiBlockKey); }));
+      const keys = location.blocks.filter(function (block) { return block.paragraph; }).map(aiBlockKey);
+      if (keys.length && keys.every(function (key) { return chapterKeys.has(key); })) refinementKeys = new Set(keys);
+    }
+    const refine = instruction.style && previous && (refinementKeys || (implicitScope && (relative || previous.chapter)));
+    const scoped = refine ? { blocks: [], located: true } : location;
+    if (scoped.message) return {};
+    const position = scope.match(aiParagraphPosition) || (instruction.paragraph || instruction.context).match(aiParagraphPosition);
+    const paragraphs = scoped.blocks.filter(function (block) { return block.paragraph; });
+    let paragraphTarget;
+    if (position && scoped.located && !refine) {
+      const last = /末尾|最后一段/.test(position[0]);
+      paragraphTarget = paragraphs[last ? paragraphs.length - 1 : position[1] ? aiOrdinal(position[1]) - 1 : 0];
+      if (!paragraphTarget) return {};
+    }
+    const targets = paragraphTarget ? [paragraphTarget] : scoped.blocks;
+    if (instruction.chapter) return createAiChapterPlan(scoped, paragraphTarget ? [paragraphTarget] : paragraphs, instruction, paragraphTarget);
+    let edits;
+
+    if (refine) {
+      edits = previous.edits.map(function (entry) {
+        if (refinementKeys && !refinementKeys.has(aiBlockKey(entry))) return Object.assign({}, entry);
+        const replacements = entry.replacements.map(function (change) {
+          return Object.assign({}, change, { text: aiEditedText(change.text, aiPassageStyleReplacements(change.text, instruction.style)) });
+        });
+        const additional = aiPassageStyleReplacements(entry.text, instruction.style).filter(function (change) {
+          return replacements.every(function (prior) { return change.start >= prior.end || change.end <= prior.start; });
+        });
+        replacements.push(...additional);
+        replacements.sort(function (left, right) { return left.start - right.start; });
+        return Object.assign({}, entry, { replacements: replacements });
+      });
+      if (edits.every(function (edit) { return aiEditedText(edit.text, edit.replacements) === edit.after; })) {
+        return {};
+      }
+    } else if (instruction.source) {
+      edits = targets.flatMap(function (block) {
+        const matches = [];
+        const source = instruction.source;
+        let index = block.text.indexOf(source);
+        while (index !== -1) {
+          matches.push({ start: index, end: index + source.length, text: instruction.replacement });
+          index = block.text.indexOf(source, index + source.length);
+        }
+        return matches.length ? [Object.assign({}, block, { replacements: matches })] : [];
+      });
+      const count = edits.reduce(function (total, edit) { return total + edit.replacements.length; }, 0);
+      if (!count) return {};
+      if (count > 1 && !instruction.all && !/^(?:请)?(?:全部|所有|都)(?:都)?(?:修改|替换|改掉|改)?[。！!]*$/.test(scope.trim())) {
+        edits = [{ ...edits[0], replacements: edits[0].replacements.slice(0, 1) }];
+      }
+    } else {
+      if (!scoped.located) return {};
+      if (instruction.paragraph || instruction.append) {
+        const target = paragraphTarget || paragraphs[paragraphs.length - 1];
+        if (!target) return {};
+        const append = Boolean(instruction.append);
+        const start = append && (!position || position[0] !== "开头") ? target.text.length : 0;
+        edits = [Object.assign({}, target, { replacements: [{
+          start: start, end: append ? start : target.text.length, text: append ? instruction.append : instruction.replacement
+        }] })];
+      } else {
+        edits = (paragraphTarget ? [paragraphTarget] : paragraphs).flatMap(function (block) {
+          const replacements = aiPassageStyleReplacements(block.text, instruction.style);
+          return replacements.length ? [Object.assign({}, block, { replacements: replacements })] : [];
+        });
+      }
+    }
+
+    edits.forEach(function (edit) { edit.after = aiEditedText(edit.text, edit.replacements); });
+    edits = edits.filter(function (edit) { return edit.after !== edit.text; });
+    return { edits: edits, chapter: refine && previous.chapter, previewBlocks: refine ? previous.previewBlocks : null,
+      previewChapter: refine ? previous.previewChapter : location.section && !paragraphTarget ? aiChapterDraft(location) : null };
+  }
+
+  function setAiDraftStatus(draft, label, tone) {
+    const status = one(".bid-ai-draft-status", draft.message);
+    status.textContent = label;
+    status.className = "bid-ai-draft-status status-tag " + tone;
+    one(".bid-ai-draft-actions", draft.message).remove();
+  }
+
+  function expireAiDraft(message, chat = state.aiChat) {
+    if (!chat.draft) return;
+    setAiDraftStatus(chat.draft, "已失效", "gray");
+    chat.draft = null;
+    if (chat === state.aiChat) syncAiComposer();
+    if (message) appendAiMessage(message, chat);
+  }
+
+  function currentAiVersion() {
+    refreshBidVersions();
+    return baseBidVersion();
+  }
+
+  function editableAiVersion(version) {
+    return Boolean(version && pagesRoot().getAttribute("contenteditable") === "true" && !version.isDeliveryVersion &&
+      version.archiveStatus !== "archived" && !["pending", "approved"].includes(version.review.status) &&
+      version.check.status !== "checking");
+  }
+
+  function matchesAiDraft(draft, version, pages, documentId = state.activeId) {
+    return version && pages && draft.documentId === documentId && draft.versionId === version.id &&
+      draft.pages.length === pages.length && draft.pages.every(function (page, index) { return page === pages[index]; });
+  }
+
+  function validateAiChatDraft(chat) {
+    if (!chat?.draft || chat.documentId !== state.activeId) return;
+    const version = currentAiVersion();
+    const pages = pagesForVersionSnapshot(chat.documentId);
+    if (!matchesAiDraft(chat.draft, version, pages) || !editableAiVersion(version)) refreshAiDraft(chat, version, pages);
+  }
+
+  function aiRunRequest(run, reference) {
+    return { request: run.request, guides: run.guides.slice(), activePage: run.activePage,
+      documentId: run.documentId, reference: reference };
+  }
+
+  function rebindAiReference(reference, blocks) {
+    const segments = [];
+    for (const old of reference.segments) {
+      const { start, end } = old.selected;
+      const quote = old.text.slice(start, end);
+      const path = old.sections.map(function (item) { return item.title; }).join("\n");
+      const candidates = blocks.filter(function (block) {
+        return block.sections.map(function (item) { return item.title; }).join("\n") === path && block.text.includes(quote);
+      });
+      const pinned = candidates.find(function (block) { return aiBlockKey(block) === aiBlockKey(old) && block.text === old.text; });
+      const match = pinned || (candidates.length === 1 && candidates[0].text.indexOf(quote) === candidates[0].text.lastIndexOf(quote) ? candidates[0] : null);
+      if (!match || segments.some(function (segment) { return aiBlockKey(segment) === aiBlockKey(match); })) return null;
+      const from = pinned ? start : match.text.indexOf(quote);
+      segments.push({ ...match, selected: { start: from, end: from + quote.length } });
+    }
+    return { ...reference, segments: segments };
+  }
+
+  function refreshAiDraft(chat, version, pages, afterConfirmation = false) {
+    const draft = chat.draft;
+    if (!editableAiVersion(version)) {
+      expireAiDraft(afterConfirmation ? "当前版本不可编辑。" : null, chat);
+      return;
+    }
+    if (!draft?.request) {
+      expireAiDraft(afterConfirmation ? "请重新生成修改预览。" : null, chat);
+      return;
+    }
+    const blocks = aiDocumentBlocks(all(".bid-page-content", pagesRoot()));
+    const request = { ...draft.request, lastScope: chat.lastScope };
+    if (request.reference) {
+      request.reference = rebindAiReference(request.reference, blocks);
+      if (!request.reference) {
+        expireAiDraft("请重新框选要修改的正文。", chat);
+        return;
+      }
+    }
+    const plan = planAiRun(request, blocks);
+    if (!plan.edits?.length) {
+      expireAiDraft(plan.message || (afterConfirmation ? "请重新生成修改预览。" : null), chat);
+      return;
+    }
+    plan.request = aiRunRequest(request, plan.reference);
+    setAiDraftStatus(draft, "已更新", "gray");
+    if (afterConfirmation) appendAiMessage("预览已更新，请核对后再次确认。", chat);
+    showAiDraft(plan, pages, version, draft.materials, null, chat);
+  }
+
+  function replaceAiBlockText(block, replacements) {
+    replacements.slice().reverse().forEach(function (edit) {
+      const parts = aiTextParts(block);
+      let offset = 0;
+      let inserted = false;
+      parts.forEach(function ({ node, text, lineBreak }, index) {
+        const nodeEnd = offset + text.length;
+        const startsHere = !inserted && offset <= edit.start && (nodeEnd > edit.start || index === parts.length - 1);
+        const overlaps = nodeEnd > edit.start && offset < edit.end;
+        if (startsHere || overlaps) {
+          const start = Math.max(0, edit.start - offset);
+          const end = Math.min(text.length, edit.end - offset);
+          if (lineBreak) {
+            if (startsHere && edit.text) {
+              const content = edit.text.split(/\r?\n/).flatMap(function (line, lineIndex) {
+                const textNode = document.createTextNode(line);
+                return lineIndex ? [document.createElement("br"), textNode] : [textNode];
+              });
+              if (start) node.after(...content);
+              else node.before(...content);
+            }
+            if (overlaps) node.remove();
+          } else if (startsHere) {
+            const lines = edit.text.split(/\r?\n/);
+            node.replaceData(start, end - start, lines[0]);
+            if (lines.length > 1) {
+              const tail = node.splitText(start + lines[0].length);
+              lines.slice(1).forEach(function (line) {
+                tail.before(document.createElement("br"), document.createTextNode(line));
+              });
+            }
+          } else if (end > start) {
+            node.deleteData(start, end - start);
+          }
+          if (startsHere) inserted = true;
+        }
+        offset = nodeEnd;
+      });
+    });
+  }
+
+  function applyAiDraft(version) {
+    const chat = state.aiChat;
+    const draft = chat.draft;
+    if (!draft) {
+      appendAiMessage("当前没有待确认的预览。");
+      return;
+    }
+    const pages = all(".bid-page-content", pagesRoot());
+    const currentPages = pages.map(cleanDocumentClone);
+    if (!editableAiVersion(version) || !matchesAiDraft(draft, version, currentPages)) {
+      refreshAiDraft(chat, version, currentPages, true);
+      return;
+    }
+    if (draft.edits.every(function (edit) { return !edit.replacements.length; })) {
+      chat.draft = null;
+      setAiDraftStatus(draft, "已确认", "green");
+      syncAiComposer();
+      appendAiMessage("已确认，正文无需更改。");
+      return;
+    }
+
+    const updatedPages = new Map();
+    const liveEdits = [];
+    for (const edit of draft.edits) {
+      if (!updatedPages.has(edit.pageIndex)) {
+        const live = pages[edit.pageIndex];
+        const clone = live.cloneNode(true);
+        updatedPages.set(edit.pageIndex, { clone: clone, blocks: aiPageBlocks(clone), liveBlocks: aiPageBlocks(live) });
+      }
+      const page = updatedPages.get(edit.pageIndex);
+      const block = page.blocks[edit.blockIndex];
+      const liveBlock = page.liveBlocks[edit.blockIndex];
+      if (!block || !liveBlock || block.text !== edit.text || liveBlock.text !== edit.text) {
+        refreshAiDraft(chat, version, currentPages, true);
+        return;
+      }
+      replaceAiBlockText(block.element, edit.replacements);
+      liveEdits.push({ block: liveBlock.element, replacements: edit.replacements });
+    }
+    const after = currentPages.map(function (html, index) {
+      return updatedPages.has(index) ? cleanDocumentClone(updatedPages.get(index).clone) : html;
+    });
+    const saved = saveCurrentVersion(false, { pages: after, apply: function () {
+      liveEdits.forEach(function (edit) {
+        replaceAiBlockText(edit.block, edit.replacements);
+      });
+      if (!one("#bidEditorFind").classList.contains("hidden")) runFind();
+    } });
+    if (!saved) {
+      appendAiMessage("保存失败，请重新确认修改。");
+      return;
+    }
+    chat.draft = null;
+    setAiDraftStatus(draft, "已保存", "green");
+    syncAiComposer();
+    appendAiMessage("已修改并保存 " + draft.fileName + " · " + saved.number + "。");
+  }
+
+  function appendAiMessage(text, chat = state.aiChat) {
+    if (chat === state.aiChat) one("#bidAiWelcome").classList.add("hidden");
     const message = document.createElement("div");
-    message.className = "bid-ai-message " + role;
-    message.innerHTML = role === "assistant"
-      ? '<span class="bid-ai-message-avatar"><svg viewBox="0 0 24 24"><path d="M12 3 9.8 8.8 4 11l5.8 2.2L12 19l2.2-5.8L20 11l-5.8-2.2L12 3z"/></svg></span><div><p>' + escapeHtml(text) + "</p>" + (note ? "<small>" + escapeHtml(note) + "</small>" : "") + "</div>"
-      : "<div><p>" + escapeHtml(text) + "</p></div>";
-    messages.appendChild(message);
-    scrollAiChatToBottom();
+    message.className = "bid-ai-message assistant";
+    message.innerHTML = '<span class="bid-ai-message-avatar"><svg viewBox="0 0 24 24"><path d="M12 3 9.8 8.8 4 11l5.8 2.2L12 19l2.2-5.8L20 11l-5.8-2.2L12 3z"/></svg></span><div><p>' +
+      escapeHtml(text) + "</p></div>";
+    chat.messages.appendChild(message);
+    scrollAiChatToBottom(chat);
     return message;
   }
 
-  function appendAiUserMessage(text, attachments) {
+  function appendAiUserMessage(text, attachments, guide, reference) {
+    const chat = state.aiChat;
+    if (!chat.renamed && !chat.messages.childElementCount && (text || attachments.length)) {
+      setAiChatTitle(chat, text || attachments[0].file.name || "附件");
+      showAiChatTab(chat.item);
+    }
     one("#bidAiWelcome").classList.add("hidden");
     const message = document.createElement("div");
     message.className = "bid-ai-message user";
-    const items = (attachments || []).map(function (attachment) {
-      const name = attachment.file && attachment.file.name ? attachment.file.name : "附件";
-      const extension = (name.split(".").pop() || "文件").toUpperCase().slice(0, 4);
-      return '<span class="bid-ai-user-attachment">' + (attachment.type === "image"
-        ? '<img src="' + escapeHtml(attachment.previewUrl) + '" alt="已上传图片"/>'
-        : '<i>' + escapeHtml(extension) + '</i>') + '<span title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</span></span>';
+    const items = attachments.map(function (attachment) {
+      const label = (attachment.type === "image" ? "预览图片：" : "在新标签页打开文件：") + (attachment.file.name || "附件");
+      return '<button class="bid-ai-user-attachment" type="button" title="' + escapeHtml(label) + '" aria-label="' +
+        escapeHtml(label) + '">' + aiAttachmentContent(attachment) + '</button>';
     }).join("");
-    message.innerHTML = '<div><p>' + escapeHtml(text) + '</p>' + (items ? '<div class="bid-ai-user-attachments">' + items + '</div>' : '') + '</div>';
-    one("#bidAiMessages").appendChild(message);
-    scrollAiChatToBottom();
+    const longReference = reference && reference.text.length > 100;
+    const quote = reference ? '<details class="bid-ai-reference"' + (longReference ? "" : " open") + '><summary>引用正文 · ' +
+      escapeHtml(reference.location) + (longReference ? '<span class="bid-ai-reference-excerpt">' +
+        escapeHtml(reference.text.slice(0, 100)) + '…</span>' : "") +
+      '</summary><p>' + escapeHtml(reference.text) + '</p></details>' : "";
+    message.innerHTML = '<div>' + (guide ? '<small class="bid-ai-guide-label">补充要求</small>' : '') + quote +
+      (text ? '<p>' + escapeHtml(text) + '</p>' : '') +
+      (items ? '<div class="bid-ai-user-attachments">' + items + '</div>' : '') + '</div>';
+    all(".bid-ai-user-attachment", message).forEach(function (button, index) {
+      button.addEventListener("click", function () { openAiAttachment(attachments[index]); });
+    });
+    chat.messages.appendChild(message);
+    scrollAiChatToBottom(chat);
     return message;
   }
 
-  function appendAiResult(action, request, sourceText, generatedText, attachments, token, onDone) {
-    one("#bidAiWelcome").classList.add("hidden");
-    const operation = aiOperations[action] || aiOperations.custom;
-    const strategyMap = {
-      rewrite: "调整语序和书面表达，保留原有事实、参数与承诺",
-      expand: "补充实施路径、过程记录与验收依据，不新增企业事实",
-      imitate: "沿用当前章节的语气和结构，保持投标业务语境一致",
-      polish: "优化措辞、逻辑衔接与专业表达，统一上下文口径",
-      shorten: "压缩重复内容，保留核心要求、数据与结论",
-      continue: "承接原文结尾继续展开，补充后续执行与复核动作",
-      deep: "按目标、路径、控制和验收重组内容，强化完整性",
-      custom: "按用户要求调整表达，并保留原始事实边界"
-    };
-    const requirement = request || "保持事实、参数和承诺不变，按当前章节语境优化表达";
-    const sourcePreview = sourceText.length > 260 ? sourceText.slice(0, 260) + "…" : sourceText;
-    const attachmentNames = (attachments || []).map(function (attachment) { return attachment.file && attachment.file.name ? attachment.file.name : "附件"; });
-    const messages = one("#bidAiMessages");
-    const message = document.createElement("div");
-    message.className = "bid-ai-message assistant bid-ai-result-message";
-    message.innerHTML = '<span class="bid-ai-message-avatar"><svg viewBox="0 0 24 24"><path d="M12 3 9.8 8.8 4 11l5.8 2.2L12 19l2.2-5.8L20 11l-5.8-2.2L12 3z"/></svg></span>' +
-      '<div class="bid-ai-result-card">' +
-        '<header><div><span class="bid-ai-result-tag">' + escapeHtml(operation.label) + '结果</span><strong>候选内容已生成</strong></div><em>待确认</em></header>' +
-        '<section><span>处理要求</span><p>' + escapeHtml(requirement) + '</p></section>' +
-        '<section><span>处理策略</span><p>' + escapeHtml(strategyMap[action] || strategyMap.custom) + '</p></section>' +
-        (attachmentNames.length ? '<section class="attachments"><span>参考附件</span><p>' + escapeHtml(attachmentNames.join("、")) + '</p></section>' : '') +
-        '<section class="source"><span>已选原文</span><p>' + escapeHtml(sourcePreview) + '</p></section>' +
-        '<section class="generated"><span>候选内容 · 正在输出</span><p class="typing"></p></section>' +
-        '<div class="bid-ai-result-actions">' +
-          '<button type="button" data-ai-result-action="regenerate" disabled><svg viewBox="0 0 24 24"><path d="M20 6v5h-5M4 18v-5h5"/><path d="M6 9a7 7 0 0 1 11-3l3 3M18 15a7 7 0 0 1-11 3l-3-3"/></svg>重新生成</button>' +
-          '<button class="danger" type="button" data-ai-result-action="discard" disabled><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>弃用</button>' +
-          '<button class="primary" type="button" data-ai-result-action="accept" disabled><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>采纳</button>' +
-        '</div>' +
-        '<footer><span><i></i>已同步到正文旁</span><em>采纳前不会改动原文</em></footer>' +
-      '</div>';
-    messages.appendChild(message);
-    scrollAiChatToBottom();
-    const output = one("section.generated p", message);
-    const outputLabel = one("section.generated > span", message);
-    let index = 0;
-    function finishTyping() {
-      window.clearInterval(state.aiTypingTimer);
-      state.aiTypingTimer = 0;
-      output.classList.remove("typing");
-      outputLabel.textContent = "候选内容";
-      all("[data-ai-result-action]", message).forEach(function (button) { button.disabled = false; });
-      scrollAiChatToBottom();
-      if (onDone) onDone();
+  function openAiAttachment(attachment) {
+    if (attachment.type === "image") {
+      const image = one("#bidAiImageOriginal");
+      const link = one("#bidAiImageDownload");
+      const name = attachment.file.name || "图片";
+      one("#bidAiImageName").textContent = name;
+      one("#bidAiImageMeta").textContent = formatAiFileSize(attachment.file.size) + " · 图片预览";
+      one("#bidAiImageError").classList.add("hidden");
+      image.classList.remove("hidden");
+      image.alt = name;
+      image.src = attachment.previewUrl;
+      link.href = attachment.previewUrl;
+      link.download = name;
+      one("#bidAiImageDialog").showModal();
+      return;
     }
-    if (!generatedText) {
-      finishTyping();
-      return message;
+    state.aiAttachmentTabs.forEach(function (entry, token) {
+      if (entry.tab.closed) state.aiAttachmentTabs.delete(token);
+    });
+    const token = Array.from(window.crypto.getRandomValues(new Uint32Array(4)), function (part) {
+      return part.toString(16).padStart(8, "0");
+    }).join("");
+    const tab = window.open("file-preview.html?profile=ai-attachment&transfer=" + token, "_blank");
+    if (!tab) {
+      toast("未能打开预览页，请允许打开新标签页后重试", "warning", "#bidAiPanel");
+      return;
     }
-    window.clearInterval(state.aiTypingTimer);
-    state.aiTypingTimer = window.setInterval(function () {
-      if (token !== state.generationToken) {
-        window.clearInterval(state.aiTypingTimer);
-        state.aiTypingTimer = 0;
-        return;
+    state.aiAttachmentTabs.set(token, { tab: tab, file: attachment.file });
+  }
+
+  function sendAiAttachmentToPreview(event) {
+    const data = event.data;
+    const origin = window.origin || window.location.origin;
+    const localFile = window.location.protocol === "file:";
+    if (!data || data.type !== "bidding-attachment-ready" || event.origin !== origin) return;
+    const entry = state.aiAttachmentTabs.get(data.token);
+    if (!entry || event.source !== entry.tab) return;
+    state.aiAttachmentTabs.delete(data.token);
+    entry.tab.postMessage({ type: "bidding-attachment-file", token: data.token, file: entry.file }, localFile || origin === "null" ? "*" : origin);
+  }
+
+  function renderAiResultBlocks(blocks, textForBlock) {
+    const textByKey = new Map(blocks.map(function (block) { return [aiBlockKey(block), textForBlock(block)]; }));
+    const renderedTables = new Set();
+    const content = blocks.map(function (block) {
+      const rows = block.tableRows;
+      if (rows) {
+        if (renderedTables.has(rows)) return "";
+        renderedTables.add(rows);
+        return '<div class="bid-ai-result-table"><table><tbody>' + rows.map(function (row) {
+          return "<tr>" + row.map(function (cell) {
+            const tag = cell.header ? "th" : "td";
+            const span = (cell.cols > 1 ? ' colspan="' + cell.cols + '"' : "") +
+              (cell.rows !== 1 ? ' rowspan="' + cell.rows + '"' : "");
+            const text = cell.keys.map(function (key) { return textByKey.get(key) || ""; }).filter(Boolean).join("\n");
+            return "<" + tag + span + ">" + escapeHtml(text) + "</" + tag + ">";
+          }).join("") + "</tr>";
+        }).join("") + "</tbody></table></div>";
       }
-      const nextIndex = Math.min(generatedText.length, index + 2);
-      output.textContent += generatedText.slice(index, nextIndex);
-      index = nextIndex;
-      if (index % 12 === 0) scrollAiChatToBottom();
-      if (index >= generatedText.length) finishTyping();
-    }, 22);
-    return message;
+      const text = textByKey.get(aiBlockKey(block));
+      if (!text.trim()) return "";
+      return block.heading ? '<strong class="bid-ai-chapter-subheading">' + escapeHtml(text) + "</strong>" :
+        "<p>" + escapeHtml(text) + "</p>";
+    }).join("");
+    return content || "<p>（已清空）</p>";
+  }
+
+  function renderAiDraftResult(plan, chapter) {
+    const edits = new Map(plan.edits.map(function (edit) { return [aiBlockKey(edit), edit]; }));
+    const textForBlock = function (block) {
+      const edit = edits.get(aiBlockKey(block));
+      if (block.selected) return edit?.previewAfter ?? block.text.slice(block.selected.start, block.selected.end);
+      return edit?.after ?? block.text;
+    };
+    if (!chapter) {
+      const blocks = plan.reference?.segments || plan.previewBlocks || plan.edits;
+      return '<div class="bid-ai-result">' + renderAiResultBlocks(blocks, textForBlock) + "</div>";
+    }
+    return chapter.groups.map(function (group) {
+      const heading = group.title === chapter.title ? "" : '<strong class="bid-ai-chapter-subheading">' + escapeHtml(group.title) + "</strong>";
+      return '<section class="bid-ai-result">' + heading + renderAiResultBlocks(group.blocks, textForBlock) + "</section>";
+    }).join("");
+  }
+
+  function cancelAiDraft() {
+    const chat = state.aiChat;
+    if (!chat.draft) {
+      appendAiMessage("当前没有待确认的预览。");
+      return;
+    }
+    setAiDraftStatus(chat.draft, "已取消", "gray");
+    chat.draft = null;
+    syncAiComposer();
+    appendAiMessage("已取消此次修改。");
+  }
+
+  function renderAiCardSummary({ title, fileLabel, status, tone, scope }) {
+    return '<summary class="bid-ai-draft-summary"><span class="bid-ai-draft-head"><span><strong>' +
+      escapeHtml(title) + '</strong>' + (fileLabel ? '<small>' + escapeHtml(fileLabel) + '</small>' : '') +
+      '</span><span class="bid-ai-draft-head-end"><span class="bid-ai-draft-status status-tag ' +
+      tone + '" aria-live="polite">' + escapeHtml(status) + '</span>' +
+      '<svg class="bid-ai-draft-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></span>' +
+      '<span class="bid-ai-draft-scope">' + escapeHtml(scope) + '</span></summary>';
+  }
+
+  function collapseAiResults(chat) {
+    all("[data-ai-current-result]", chat.messages).forEach(function (result) {
+      result.open = false;
+      result.removeAttribute("data-ai-current-result");
+      one(".bid-ai-draft-items", result)?.classList.add("bid-ai-history-result");
+    });
+  }
+
+  function showAiDraft(plan, pages, version, materials, recordedStatus, chat = state.aiChat) {
+    const file = data[chat.documentId];
+    const fileName = file.fileName || file.name;
+    const message = appendAiMessage("", chat);
+    const chapter = plan.previewChapter || (!plan.previewBlocks ? plan.chapter : null);
+    const previewCount = plan.edits.length + (plan.edits.some(function (edit) { return edit.replacements.length; }) ? " 处修改" : " 处预览");
+    const scopeBlocks = plan.reference?.segments || plan.previewBlocks || plan.edits;
+    const first = scopeBlocks[0];
+    const last = scopeBlocks.at(-1);
+    const commonSection = first.sections.findLast(function (section) {
+      return last.sections.some(function (item) { return item.key === section.key; });
+    });
+    const range = [commonSection?.title, "第 " + first.pageNumber + (first.pageNumber === last.pageNumber ? "" : "–" + last.pageNumber) + " 页"].filter(Boolean).join(" · ");
+    const scope = chapter ? (chapter.path?.join(" / ") || chapter.title) + " · 第 " +
+      (chapter.firstPage === chapter.lastPage ? chapter.firstPage : chapter.firstPage + "–" + chapter.lastPage) +
+      " 页 · " + (chapter.path?.length > 1 ? previewCount : chapter.groups.length + " 节") : range;
+    const knowledge = plan.chapter?.knowledge;
+    const knowledgeNote = knowledge ? '<p class="bid-ai-draft-source">知识库参考 · ' +
+      escapeHtml([knowledge.name, knowledge.version].filter(Boolean).join(" · ")) + "</p>" : "";
+    const preview = '<div class="bid-ai-draft-items' + (recordedStatus ? ' bid-ai-history-result' : '') + '">' + renderAiDraftResult(plan, chapter) + "</div>";
+    const status = recordedStatus || "待确认";
+    const statusTone = recordedStatus ? (status === "已保存" ? "green" : "gray") : "orange";
+    message.classList.add("bid-ai-draft-message");
+    const content = one(".bid-ai-message-avatar + div", message);
+    const fileLabel = recordedStatus ? fileName : fileName + " · " + version.number;
+    content.innerHTML =
+      '<details class="bid-ai-draft-disclosure"' + (recordedStatus ? "" : " open data-ai-current-result") + '>' +
+      renderAiCardSummary({ title: "修改预览", fileLabel: fileLabel, status: status, tone: statusTone, scope: scope }) +
+      knowledgeNote + preview + "</details>";
+    if (recordedStatus) return;
+    const draft = { documentId: chat.documentId, versionId: version.id, fileName: fileName, pages: pages,
+      edits: plan.edits, chapter: plan.chapter, previewChapter: plan.previewChapter, previewBlocks: plan.previewBlocks,
+      materials: materials, reference: plan.reference, request: plan.request, message: message };
+    one(".bid-ai-draft-disclosure", message).insertAdjacentHTML("beforeend", '<div class="bid-ai-draft-actions">' +
+      '<button type="button" class="primary-btn compact-btn" data-ai-draft-action="confirm"><span class="btn-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span><span>确认修改</span></button>' +
+      '<button type="button" class="secondary-btn compact-btn" data-ai-draft-action="adjust"><span class="btn-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 5.5l5 5M5 19l4-.8 10-10a2.8 2.8 0 0 0-4-4l-10 10L5 19Z"/></svg></span><span>继续调整</span></button>' +
+      '<button type="button" class="ghost-btn compact-btn" data-ai-draft-action="cancel"><span class="btn-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></span><span>取消修改</span></button></div>');
+    chat.draft = draft;
+    chat.lastScope = { chapter: draft.chapter, edits: draft.edits };
+    one('[data-ai-draft-action="confirm"]', message).addEventListener("click", function () {
+      if (chat === state.aiChat && chat.draft === draft && !chat.run) sendAiDraftCommand("确认修改", "confirm");
+    });
+    one('[data-ai-draft-action="adjust"]', message).addEventListener("click", function () {
+      if (chat !== state.aiChat || chat.draft !== draft || chat.run) return;
+      if (draft.reference) draft.adjustingReference = true;
+      const input = one("#bidAiInput");
+      input.placeholder = "继续调整当前预览，例如「再简洁一点」";
+      input.focus();
+    });
+    one('[data-ai-draft-action="cancel"]', message).addEventListener("click", function () {
+      if (chat === state.aiChat && chat.draft === draft && !chat.run) sendAiDraftCommand("取消修改", "cancel");
+    });
+    if (chat === state.aiChat) syncAiComposer();
+  }
+
+  function showAiAnalysis(analysis, chat = state.aiChat, open = true) {
+    const message = appendAiMessage("", chat);
+    message.classList.add("bid-ai-draft-message");
+    one(".bid-ai-message-avatar + div", message).innerHTML =
+      '<details class="bid-ai-draft-disclosure"' + (open ? " open data-ai-current-result" : "") + '>' +
+      renderAiCardSummary({ title: "章节分析", status: "只读", tone: "blue", scope: analysis.title }) + '<div class="bid-ai-analysis">' +
+      '<strong>章节结构与正文要点</strong><ol>' + analysis.groups.map(function (group) {
+        return "<li><strong>" + escapeHtml(group.title) + "</strong>" +
+          (group.excerpt ? "<p>" + escapeHtml(group.excerpt) + "</p>" : "") + "</li>";
+      }).join("") + '</ol><p>如需调整，可先核对各节的流程、职责与验证要求，再把重复的说明合并到对应小节。</p></div></details>';
   }
 
   function formatAiFileSize(size) {
@@ -2286,186 +2900,868 @@
     return (size / 1024 / 1024).toFixed(1) + " MB";
   }
 
+  function aiAttachmentContent(attachment) {
+    const name = escapeHtml(attachment.file.name || "附件");
+    const thumbnail = attachment.type === "image"
+      ? '<img src="' + escapeHtml(attachment.previewUrl) + '" alt="' + name + '" />'
+      : window.BiddingFileIcons.markup(attachment.file.name, "compact-file-icon");
+    return thumbnail + '<span class="bid-ai-attachment-info"><strong title="' + name + '">' +
+      name + '</strong><span>' + formatAiFileSize(attachment.file.size) + '</span></span>';
+  }
+
+  function syncAiComposer() {
+    const chat = state.aiChat;
+    const input = one("#bidAiInput");
+    const button = one("#sendBidAiMessage");
+    const hasContent = Boolean(input.value.trim() || chat.attachments.length);
+    const stopping = Boolean(chat.run && !hasContent);
+    button.classList.toggle("is-stopping", stopping);
+    button.disabled = !stopping && !hasContent;
+    button.title = stopping ? "停止生成" : "发送";
+    button.setAttribute("aria-label", button.title);
+    one("[data-ai-send-icon]", button).classList.toggle("hidden", stopping);
+    one("[data-ai-stop-icon]", button).classList.toggle("hidden", !stopping);
+    one("span", button).textContent = stopping ? "停止" : "发送";
+    const draft = chat.draft;
+    if (draft) {
+      all("[data-ai-draft-action]", draft.message).forEach(function (action) { action.disabled = Boolean(chat.run); });
+    }
+    input.placeholder = draft && !chat.run ? "可回复「确认修改」，也可继续描述调整要求" : "描述你希望如何修改当前标书";
+    const hint = chat.run
+      ? (hasContent ? "Enter 发送补充要求 · Esc 停止" : "思考中，可继续输入并发送补充要求")
+      : (draft ? "当前预览待确认 · Enter 发送" : "Enter 发送 · 支持粘贴图片和附件");
+    one("#bidAiInputHint").textContent = chat.attachments.length
+      ? "已添加 " + chat.attachments.length + " 个附件 · " + hint : hint;
+  }
+
   function renderAiAttachments() {
+    const attachments = state.aiChat.attachments;
     const preview = one("#bidAiAttachmentPreview");
     preview.innerHTML = "";
-    preview.classList.toggle("hidden", !state.aiAttachments.length);
-    state.aiAttachments.forEach(function (attachment) {
+    preview.classList.toggle("hidden", !attachments.length);
+    attachments.forEach(function (attachment) {
       const chip = document.createElement("div");
       chip.className = "bid-ai-attachment-chip";
-      const name = attachment.file.name;
-      const extension = (name.split(".").pop() || "文件").toUpperCase().slice(0, 4);
-      chip.innerHTML = (attachment.type === "image"
-        ? '<img src="' + escapeHtml(attachment.previewUrl) + '" alt="图片附件"/>'
-        : '<span class="bid-ai-attachment-file-icon">' + escapeHtml(extension) + '</span>') +
-        '<span class="bid-ai-attachment-info"><strong title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</strong><span>' + formatAiFileSize(attachment.file.size) + '</span></span>' +
+      chip.innerHTML = aiAttachmentContent(attachment) +
         '<button class="bid-ai-attachment-remove" type="button" title="移除附件" aria-label="移除附件"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>';
-      one(".bid-ai-attachment-remove", chip).addEventListener("click", function () { removeAiAttachment(attachment.id); });
+      one(".bid-ai-attachment-remove", chip).addEventListener("click", function () { removeAiAttachment(attachment); });
       preview.appendChild(chip);
     });
-    one("#bidAiInputHint").textContent = state.aiAttachments.length
-      ? "已添加 " + state.aiAttachments.length + " 个附件 · Enter 发送"
-      : selectionIsReady() ? "已带入选区 · Enter 发送" : "选择正文后右键发起 · Enter 发送";
+    syncAiComposer();
   }
 
-  function addAiAttachment(type, file) {
-    if (!file) return;
-    if (state.aiAttachments.length >= 6) {
-      toast("最多上传 6 个图片或附件", "warning", "#bidAiComposer");
+  function addAiAttachments(files) {
+    const attachments = state.aiChat.attachments;
+    const accepted = one("#bidAiFileInput").accept.toLowerCase().split(",");
+    let rejected = 0;
+    let overLimit = false;
+    for (const file of files) {
+      const image = file.type.startsWith("image/") || /\.(?:png|jpe?g|gif|webp|bmp|svg|avif|ico|tiff?|heic)$/i.test(file.name);
+      const extension = (file.name.match(/\.[^.]+$/) || [""])[0].toLowerCase();
+      if (!image && !accepted.includes(extension)) {
+        rejected += 1;
+        continue;
+      }
+      if (attachments.length >= 6) {
+        overLimit = true;
+        break;
+      }
+      attachments.push({ file: file, type: image ? "image" : "file", previewUrl: image ? URL.createObjectURL(file) : "" });
+    }
+    renderAiAttachments();
+    if (overLimit || rejected) {
+      const messages = [];
+      if (overLimit) messages.push("每条消息最多添加 6 个图片或附件");
+      if (rejected) messages.push(rejected + " 个文件的格式暂不支持");
+      toast(messages.join("，"), "warning", "#bidAiComposer");
+    }
+  }
+
+  function removeAiAttachment(attachment) {
+    const attachments = state.aiChat.attachments;
+    const index = attachments.indexOf(attachment);
+    if (index < 0) return;
+    if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
+    attachments.splice(index, 1);
+    renderAiAttachments();
+  }
+
+  function readAiClipboardFiles(data) {
+    const itemFiles = Array.from(data.items || []).filter(function (item) { return item.kind === "file"; })
+      .map(function (item) { return item.getAsFile(); }).filter(Boolean);
+    const files = itemFiles.length ? itemFiles : Array.from(data.files || []);
+    const unique = new Map();
+    files.forEach(function (file) {
+      const key = JSON.stringify([file.name, file.size, file.type, file.lastModified]);
+      unique.set(key, file);
+    });
+    return Array.from(unique.values());
+  }
+
+  function handleAiPaste(event) {
+    const data = event.clipboardData;
+    if (!data) return;
+    const files = readAiClipboardFiles(data);
+    if (!files.length) {
+      const hasFile = Array.from(data.types || []).includes("Files") ||
+        Array.from(data.items || []).some(function (item) { return item.kind === "file"; });
+      if (hasFile || /<img\b/i.test(data.getData("text/html"))) {
+        toast("剪贴板未提供可读取的文件，可使用图片或附件按钮选择文件", "warning", "#bidAiComposer");
+      }
       return;
     }
-    state.aiAttachments.push({
-      id: "bid-ai-attachment-" + Date.now() + "-" + Math.random().toString(16).slice(2, 6),
-      type: type,
-      file: file,
-      previewUrl: type === "image" ? URL.createObjectURL(file) : ""
+    event.preventDefault();
+    addAiAttachments(files);
+    const text = data.getData("text/plain").split(/\r?\n/).filter(function (line) {
+      const value = line.trim().replace(/^"|"$/g, "");
+      return !files.some(function (file) {
+        return value === file.name || (/^(?:file:|[a-z]:[\\/]|\\\\)/i.test(value) &&
+          value.split(/[\\/]/).pop() === file.name);
+      });
+    }).join("\n");
+    const input = event.currentTarget;
+    if (text.trim()) input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
+    syncAiComposer();
+  }
+
+  function scrollAiChatToBottom(chat) {
+    if (chat !== state.aiChat || !one("#bidAiPanel").classList.contains("open")) return;
+    const lastMessage = chat.messages.lastElementChild;
+    window.requestAnimationFrame(function () {
+      if (chat !== state.aiChat || chat.messages.lastElementChild !== lastMessage ||
+        !one("#bidAiPanel").classList.contains("open")) return;
+      const body = one("#bidAiChatBody");
+      body.scrollTop = body.scrollHeight;
     });
-    renderAiAttachments();
   }
 
-  function removeAiAttachment(id) {
-    const index = state.aiAttachments.findIndex(function (attachment) { return attachment.id === id; });
-    if (index < 0) return;
-    const attachment = state.aiAttachments[index];
-    if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
-    state.aiAttachments.splice(index, 1);
-    renderAiAttachments();
+  const aiRunSteps = [
+    ["理解修改要求", "梳理要调整的内容和范围", 1600],
+    ["定位相关正文", "确定本次修改范围", 1800],
+    ["生成修改预览", "整理草稿供确认", 2400]
+  ];
+
+  function appendAiThinking() {
+    const message = appendAiMessage("");
+    message.classList.add("bid-ai-thinking-message");
+    one(".bid-ai-message-avatar + div", message).innerHTML =
+      '<details class="bid-ai-thinking" open><summary><i class="bid-ai-thinking-indicator" aria-hidden="true"></i>' +
+      '<strong class="bid-ai-thinking-title" aria-live="polite">思考中</strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary>' +
+      '<ol>' + aiRunSteps.map(function ([title, detail]) {
+        return '<li><i aria-hidden="true"></i><div><strong>' + title + '</strong><span>' + detail + '</span></div></li>';
+      }).join("") + '</ol></details>';
+    return message;
   }
 
-  function clearAiAttachments(revokeUrls) {
-    if (revokeUrls) {
-      state.aiAttachments.forEach(function (attachment) {
-        if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
+  function startAiRun(request, attachments, version, readOnly, reference) {
+    const chat = state.aiChat;
+    const message = appendAiThinking();
+    const pages = all(".bid-page-content", pagesRoot());
+    chat.run = { chat: chat, request: request, attachments: attachments, guides: [], message: message, timer: 0, readOnly: readOnly, reference: reference,
+      documentId: chat.documentId, versionId: version.id, activePage: state.activePage, lastScope: chat.lastScope,
+      pages: pages.map(cleanDocumentClone), blocks: aiDocumentBlocks(pages) };
+    scheduleAiRun(chat.run, 0);
+    syncAiComposer();
+  }
+
+  function setAiRunStep(run, step) {
+    all("li", run.message).forEach(function (item, index) {
+      item.classList.toggle("active", index === step);
+      item.classList.toggle("done", index < step);
+      if (index === step) item.setAttribute("aria-current", "step");
+      else item.removeAttribute("aria-current");
+    });
+  }
+
+  function scheduleAiRun(run, step) {
+    window.clearTimeout(run.timer);
+    setAiRunStep(run, step);
+    run.timer = window.setTimeout(function () {
+      if (run.chat.run !== run) return;
+      if (step < aiRunSteps.length - 1) scheduleAiRun(run, step + 1);
+      else finishAiRun(run);
+    }, aiRunSteps[step][2]);
+  }
+
+  function completeAiRunDisplay(run, stopped) {
+    window.clearTimeout(run.timer);
+    run.chat.run = null;
+    finishAiThinkingRecord(run.message, stopped);
+    if (run.chat === state.aiChat) syncAiComposer();
+  }
+
+  function stopAiRun(restoreFocus = false) {
+    const run = state.aiChat?.run;
+    if (!run) return;
+    completeAiRunDisplay(run, true);
+    if (restoreFocus) one("#bidAiInput").focus();
+  }
+
+  function availableAiExamples() {
+    return data === sourceData && state.activeId === "technical";
+  }
+
+  function aiDocumentChats() {
+    const documentId = state.activeId;
+    if (!state.aiChatsByDocument.has(documentId)) {
+      state.aiChatsByDocument.set(documentId, { chats: [], selected: null, pages: null, examplesOpened: false });
+    }
+    return state.aiChatsByDocument.get(documentId);
+  }
+
+  function createAiChat(group) {
+    const messages = document.createElement("div");
+    messages.className = "bid-ai-messages";
+    messages.setAttribute("role", "log");
+    messages.setAttribute("aria-label", "编辑记录");
+    const item = document.createElement("div");
+    item.className = "bid-ai-chat-tab-item";
+    item.setAttribute("role", "presentation");
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = "bid-ai-chat-tab";
+    tab.id = "bidAiChatTab" + (++aiChatSequence);
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", "bidAiChatBody");
+    tab.setAttribute("aria-keyshortcuts", "F2 Delete");
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "bid-ai-chat-tab-delete";
+    remove.title = "删除会话";
+    remove.tabIndex = -1;
+    remove.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+    item.append(tab, remove);
+    const chat = { documentId: state.activeId, item: item, tab: tab, remove: remove, messages: messages, input: "", scrollTop: null,
+      titleInput: null, renamed: false, attachments: [], sentAttachments: [], draft: null, lastScope: null, run: null };
+    setAiChatTitle(chat, "新会话");
+    tab.addEventListener("click", function () { selectAiChat(chat); });
+    tab.addEventListener("dblclick", function () { renameAiChat(chat); });
+    remove.addEventListener("click", function () { requestDeleteAiChat(chat); });
+    group.chats.push(chat);
+    return chat;
+  }
+
+  function setAiChatTitle(chat, title) {
+    const words = Array.from(title.replace(/\s+/g, " ").trim());
+    chat.title = words.length > 48 ? words.slice(0, 47).join("") + "…" : words.join("");
+    chat.tab.textContent = chat.title;
+    chat.tab.title = chat.title + " · 双击改名";
+    chat.remove.setAttribute("aria-label", "删除会话「" + chat.title + "」");
+  }
+
+  function finishAiChatRename(chat, save) {
+    const field = chat.titleInput;
+    if (!field) return;
+    chat.titleInput = null;
+    const title = field.value.replace(/\s+/g, " ").trim();
+    if (save && title && title !== chat.title) {
+      chat.renamed = true;
+      setAiChatTitle(chat, title);
+    }
+    field.remove();
+    chat.tab.classList.remove("hidden");
+  }
+
+  function renameAiChat(chat) {
+    if (chat !== state.aiChat || chat.titleInput) return;
+    const field = document.createElement("input");
+    field.type = "text";
+    field.className = "bid-ai-chat-tab-rename";
+    field.setAttribute("aria-label", "会话名称");
+    field.value = chat.title;
+    chat.titleInput = field;
+    field.addEventListener("blur", function () { finishAiChatRename(chat, true); });
+    field.addEventListener("keydown", function (event) {
+      // Esc belongs to the inline rename and should not stop AI generation.
+      event.stopPropagation();
+      if (event.isComposing || event.keyCode === 229 || !["Enter", "Escape"].includes(event.key)) return;
+      event.preventDefault();
+      finishAiChatRename(chat, event.key === "Enter");
+      chat.tab.focus({ preventScroll: true });
+    });
+    chat.tab.classList.add("hidden");
+    chat.item.insertBefore(field, chat.remove);
+    field.focus({ preventScroll: true });
+    field.select();
+    showAiChatTab(chat.item);
+  }
+
+  function requestDeleteAiChat(chat) {
+    const dialog = one("#bidAiDeleteChat");
+    if (dialog.open) return;
+    state.aiChatToDelete = chat;
+    one("#bidAiDeleteChatName").textContent = chat.title;
+    dialog.returnValue = "";
+    dialog.showModal();
+  }
+
+  function deleteAiChat(chat) {
+    const group = state.aiChatsByDocument.get(chat.documentId);
+    const index = group.chats.indexOf(chat);
+    if (index === -1) return;
+    if (chat.run) completeAiRunDisplay(chat.run, true);
+    const urls = new Set(chat.attachments.concat(chat.sentAttachments).map(function (attachment) { return attachment.previewUrl; }));
+    urls.forEach(function (url) { if (url.startsWith("blob:")) URL.revokeObjectURL(url); });
+    group.chats.splice(index, 1);
+    group.examplesOpened = true;
+    chat.item.remove();
+    if (group.selected !== chat) {
+      if (state.aiChat === group.selected) state.aiChat.tab.focus({ preventScroll: true });
+      return;
+    }
+    const neighbor = group.chats[Math.min(index, group.chats.length - 1)];
+    if (chat !== state.aiChat) {
+      group.selected = neighbor || null;
+      return;
+    }
+    const next = neighbor || createAiChat(group);
+    selectAiChat(next);
+    next.tab.focus({ preventScroll: true });
+  }
+
+  function rememberAiChatScroll(chat) {
+    if (!one("#bidAiPanel").classList.contains("open")) return;
+    const body = one("#bidAiChatBody");
+    chat.scrollTop = body.scrollHeight - body.scrollTop <= body.clientHeight + 4 ? null : body.scrollTop;
+  }
+
+  function restoreAiChatScroll(chat) {
+    const body = one("#bidAiChatBody");
+    body.scrollTop = chat.scrollTop ?? body.scrollHeight;
+  }
+
+  function showAiChatTab(item) {
+    const strip = one("#bidAiChatTabs");
+    const bounds = strip.getBoundingClientRect();
+    const rect = item.getBoundingClientRect();
+    if (rect.left < bounds.left) strip.scrollLeft -= bounds.left - rect.left;
+    else if (rect.right > bounds.right) strip.scrollLeft += rect.right - bounds.right;
+  }
+
+  function selectAiChat(chat) {
+    const previous = state.aiChat;
+    if (chat === previous || chat.documentId !== state.activeId) return;
+    const input = one("#bidAiInput");
+    const tabs = one("#bidAiChatTabs");
+    if (previous) {
+      finishAiChatRename(previous, true);
+      rememberAiChatScroll(previous);
+      previous.input = input.value;
+      previous.messages.remove();
+      if (previous.documentId !== chat.documentId) tabs.replaceChildren();
+    }
+    const group = aiDocumentChats();
+    state.aiChat = group.selected = chat;
+    group.chats.forEach(function (item) {
+      if (item.item.parentElement !== tabs) tabs.appendChild(item.item);
+      item.tab.setAttribute("aria-selected", String(item === chat));
+      item.tab.tabIndex = item === chat ? 0 : -1;
+    });
+    showAiChatTab(chat.item);
+    const body = one("#bidAiChatBody");
+    body.setAttribute("aria-labelledby", chat.tab.id);
+    body.appendChild(chat.messages);
+    input.value = chat.input;
+    one("#bidAiWelcome").classList.toggle("hidden", Boolean(chat.messages.childElementCount));
+    validateAiChatDraft(chat);
+    renderAiAttachments();
+    restoreAiChatScroll(chat);
+  }
+
+  function handleAiChatTabKeys(event) {
+    if (!event.target.matches('[role="tab"]')) return;
+    if (event.key === "F2" || event.key === "Delete") {
+      event.preventDefault();
+      if (event.key === "F2") renameAiChat(state.aiChat);
+      else requestDeleteAiChat(state.aiChat);
+      return;
+    }
+    const chats = aiDocumentChats().chats;
+    const current = chats.indexOf(state.aiChat);
+    const nextByKey = { ArrowLeft: (current + chats.length - 1) % chats.length,
+      ArrowRight: (current + 1) % chats.length, Home: 0, End: chats.length - 1 };
+    if (!Object.hasOwn(nextByKey, event.key)) return;
+    event.preventDefault();
+    const chat = chats[nextByKey[event.key]];
+    selectAiChat(chat);
+    chat.tab.focus({ preventScroll: true });
+  }
+
+  function ensureAiChat(includeExamples) {
+    const group = aiDocumentChats();
+    const chat = group.selected || createAiChat(group);
+    selectAiChat(chat);
+    if (includeExamples && availableAiExamples() && !group.examplesOpened) {
+      group.examplesOpened = true;
+      if (group.chats.length === 1 && !chat.messages.childElementCount && !chat.renamed) {
+        seedAiExampleHistory();
+        setAiChatTitle(chat, "技术标修改");
+      }
+    }
+  }
+
+  function openAiAssistant(includeExamples) {
+    const previous = state.aiChat;
+    setAiPanel(true);
+    ensureAiChat(includeExamples);
+    if (state.aiChat === previous) {
+      validateAiChatDraft(previous);
+      restoreAiChatScroll(previous);
+    }
+  }
+
+  function startAiChat() {
+    selectAiChat(createAiChat(aiDocumentChats()));
+    one("#bidAiInput").focus();
+  }
+
+  function aiExampleMaterials() {
+    const workbook = Uint8Array.from(window.atob(window.BidWritingExampleWorkbook), function (character) {
+      return character.charCodeAt(0);
+    });
+    return [{
+      type: "image", file: { name: "投标知识库业务关系图.svg", size: 2164 },
+      previewUrl: "../assets/knowledge-files/knowledge-source-sample.svg"
+    }, {
+      type: "file", previewUrl: "",
+      file: new File([workbook], "投标知识库资料清单.xlsx", {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      })
+    }];
+  }
+
+  function finishAiThinkingRecord(message, stopped = false) {
+    const details = one(".bid-ai-thinking", message);
+    details.open = false;
+    details.classList.add(stopped ? "stopped" : "complete");
+    one(".bid-ai-thinking-title", details).textContent = stopped ? "已停止生成" : "思考过程";
+    if (!stopped) setAiRunStep({ message: message }, aiRunSteps.length);
+    else {
+      const active = one("li.active", details);
+      if (active) {
+        active.classList.remove("active");
+        active.removeAttribute("aria-current");
+      }
+    }
+  }
+
+  function aiExampleChapterBlocks() {
+    const example = document.createElement("div");
+    const start = data.technical.outline.find(function (item) { return /^第一章/.test(item.title); }).page;
+    const end = data.technical.outline.find(function (item) { return /^第二章/.test(item.title); }).page;
+    example.innerHTML = data.technical.pages.filter(function (page) { return page.number >= start && page.number <= end; })
+      .map(function (page) { return pageMarkup(page, page.html); }).join("");
+    return aiDocumentBlocks(all(".bid-page-content", example));
+  }
+
+  function appendAiExampleTurn(request, guides = [], stopped = false, reference) {
+    appendAiUserMessage(request, [], false, reference);
+    const thinking = appendAiThinking();
+    guides.forEach(function (guide) { appendAiUserMessage(guide, [], true); });
+    if (stopped) setAiRunStep({ message: thinking }, 1);
+    finishAiThinkingRecord(thinking, stopped);
+  }
+
+  function appendAiReferenceExample(blocks) {
+    const source = "接口稳定性与数据一致性是运维关键";
+    const block = blocks.find(function (item) { return item.paragraph && item.text.includes(source); });
+    if (!block) return;
+    const section = block.sections[block.sections.length - 1]?.title;
+    const reference = {
+      location: [data.technical.fileName, section, "第 " + block.pageNumber + " 页"].filter(Boolean).join(" · "),
+      text: block.text,
+      segments: [{ ...block, selected: { start: 0, end: block.text.length } }]
+    };
+    const request = "保留系统名称，把这段里的「" + source + "」改为「运维工作应重点保障接口稳定性和数据一致性」。";
+    const plan = planAiRun({ request: request, guides: [], reference: reference }, blocks);
+    if (!plan.edits) return;
+    appendAiExampleTurn(request, [], false, reference);
+    showAiDraft(plan, [], null, [], "已保存");
+    appendAiUserMessage("确认修改。", []);
+    appendAiMessage("已保存这段修改。");
+  }
+
+  function seedAiExampleHistory() {
+    const chat = state.aiChat;
+    const materials = aiExampleMaterials();
+    chat.sentAttachments.push(...materials);
+    appendAiUserMessage("我先发两份参考素材。", materials);
+    appendAiMessage("已收到图片和 Excel，可点击卡片查看原件。");
+
+    const reference = aiExampleChapterBlocks();
+    const unclear = "帮我调整一下。";
+    appendAiExampleTurn(unclear);
+    const scopedExample = planAiRun({ request: unclear, guides: [], activePage: 5 }, reference);
+    if (scopedExample.edits?.length) showAiDraft(scopedExample, [], null, [], "已生成");
+
+    const request = "根据我给的素材，梳理第一章的所有内容。";
+    const guides = ["重点梳理运维挑战。"];
+    appendAiExampleTurn(request, guides);
+    const initial = planAiRun({ request: request, guides: guides }, reference);
+    if (initial.edits) {
+      showAiDraft(initial, [], null, [], "已更新");
+      const adjustment = "再简洁一点，保留原有技术事实。";
+      appendAiExampleTurn(adjustment);
+      const revised = planAiRun({ request: adjustment, guides: [] }, reference, initial);
+      if (revised.edits) {
+        showAiDraft(revised, [], null, [], "已保存");
+        appendAiUserMessage("按这个版本保存。", []);
+        appendAiMessage("已确认并保存修改。");
+      }
+    }
+
+    const pages = all(".bid-page-content", pagesRoot());
+    const blocks = aiDocumentBlocks(pages);
+    const analysisRequest = "第二章节内容也再分析下。";
+    appendAiExampleTurn(analysisRequest);
+    const analysis = planAiRun({ request: analysisRequest, guides: [] }, blocks);
+    if (analysis.analysis) showAiAnalysis(analysis.analysis, chat, false);
+    else appendAiMessage(analysis.message);
+    appendAiExampleTurn("试着重新梳理第二章的运维流程。", [], true);
+
+    const cancelledRequest = "试试把第一章里的「模块化服务群」改成「模块化业务服务群」。";
+    appendAiExampleTurn(cancelledRequest);
+    const cancelled = planAiRun({ request: cancelledRequest, guides: [] }, reference);
+    if (cancelled.edits) showAiDraft(cancelled, [], null, [], "已取消");
+    appendAiUserMessage("这次先不改。", []);
+    appendAiMessage("已取消此次修改。");
+
+    appendAiReferenceExample(reference);
+
+    const currentRequest = "还是按前面发的素材，梳理当前版本的第一章。";
+    const version = currentAiVersion();
+    if (!editableAiVersion(version)) {
+      appendAiExampleTurn(currentRequest);
+      appendAiMessage("当前版本不可编辑。");
+      return;
+    }
+    let plan = planAiRun({ request: currentRequest, guides: [] }, blocks);
+    let currentGuides = [];
+    if (!plan.edits) {
+      const focused = planAiRun({ request: currentRequest, guides: guides }, blocks);
+      if (focused.edits) {
+        plan = focused;
+        currentGuides = guides;
+      }
+    }
+    appendAiExampleTurn(currentRequest, currentGuides);
+    if (plan.edits?.length) {
+      plan.request = { request: currentRequest, guides: currentGuides, documentId: state.activeId, activePage: state.activePage };
+      showAiDraft(plan, pages.map(cleanDocumentClone), version, materials);
+    }
+  }
+
+  function aiCommand(request) {
+    return request.replace(/[\s，,。.!！?？、”“「」]+/g, "");
+  }
+
+  function confirmsAiDraft(request) {
+    const command = aiCommand(request);
+    const confirmation = /^(?:好的?|可以|没问题|确认修改|确认)?(?:请)?(?:我确认|确认(?:本次|这次)?(?:修改|保存|应用|应用本次修改)?|同意(?:修改|应用|保存)|按(?:这|此)(?:个版本|一版|版|样|个方案)(?:保存|应用|修改)|保存(?:这版|这一版|这个版本|本次修改)?|应用(?:修改|本次修改|到正文)?|就按这版|就这么改)(?:吧|即可)?$/;
+    const chat = state.aiChat;
+    const directlyAfterPreview = chat.draft?.message === chat.messages.lastElementChild;
+    return !/[?？]/.test(request) && (confirmation.test(command) ||
+      (directlyAfterPreview && /^(?:好|好的|可以|可以了|没问题)$/.test(command)));
+  }
+
+  function cancelsAiEdit(request) {
+    return /^(?:请|这次|本次)?(?:先)?(?:取消(?:这次|本次)?(?:修改|调整)?|放弃(?:这次|本次)?修改|别改了|不用改了|不要保存|不改|不修改|不保存)[吧了]?$/.test(aiCommand(request));
+  }
+
+  function pausesAiEdit(request) {
+    return /^(?:请|先)?(?:不要|不用|别|不需要|暂不|不确认|不应用)/.test(aiCommand(request));
+  }
+
+  function aiSelectionReplacement(before, after, start) {
+    let from = 0;
+    let beforeEnd = before.length;
+    let afterEnd = after.length;
+    while (from < beforeEnd && from < afterEnd && before[from] === after[from]) from += 1;
+    while (beforeEnd > from && afterEnd > from && before[beforeEnd - 1] === after[afterEnd - 1]) {
+      beforeEnd -= 1;
+      afterEnd -= 1;
+    }
+    return { start: start + from, end: start + beforeEnd, text: after.slice(from, afterEnd) };
+  }
+
+  function aiPreviewText(text, wholeParagraph) {
+    const polished = aiEditedText(text, aiStyleReplacements(text, "formal"));
+    const concise = aiCondensedText(polished);
+    if (concise !== text) return concise;
+    const structured = text.replace(/([。！？；])(?=[\p{L}\p{N}])/gu, "$1\n");
+    if (structured !== text) return structured;
+    return wholeParagraph && /[\p{Script=Han}]{3,}$/u.test(text) ? text + "。" : text;
+  }
+
+  function aiPreviewEdits(items) {
+    const changed = items.filter(function (item) { return item.before !== item.after; });
+    return (changed.length ? changed : items.slice(0, 1)).map(function ({ block, before, after }) {
+      const replacements = before === after ? [] : [aiSelectionReplacement(before, after, block.selected?.start ?? 0)];
+      return { ...block, replacements: replacements, after: aiEditedText(block.text, replacements), previewAfter: after };
+    });
+  }
+
+  function aiFallbackPlan(run, blocks, context, previous) {
+    const paragraphs = blocks.filter(function (block) { return block.paragraph; });
+    const scoped = aiScopedBlocks(blocks, context);
+    const last = previous || run.lastScope;
+    let targets = scoped.located ? scoped.blocks.filter(function (block) { return block.paragraph; }) : [];
+    if (!targets.length && last) {
+      const previousLocation = last.chapter && aiScopedBlocks(blocks, last.chapter.title);
+      targets = previousLocation?.located ? previousLocation.blocks.filter(function (block) { return block.paragraph; }) :
+        paragraphs.filter(function (block) {
+          return last.edits.some(function (edit) {
+            return aiBlockKey(edit) === aiBlockKey(block) && edit.sections.at(-1)?.title === block.sections.at(-1)?.title;
+          });
+        });
+    }
+    if (!targets.length) {
+      const page = run.activePage || 1;
+      const nearest = paragraphs.reduce(function (closest, block) {
+        return !closest || Math.abs(block.pageNumber - page) < Math.abs(closest.pageNumber - page) ? block : closest;
+      }, null);
+      if (!nearest) return { message: "当前文档没有可修改的正文。" };
+      const section = nearest.sections.at(-1);
+      targets = paragraphs.filter(function (block) { return section ? block.sections.at(-1)?.key === section.key : block.pageNumber === nearest.pageNumber; });
+    }
+    const items = targets.slice(0, 3).map(function (block) {
+      return { block: block, before: block.text, after: aiPreviewText(block.text, true) };
+    });
+    const previewChapter = scoped.section ? aiChapterDraft(scoped) : null;
+    return { edits: aiPreviewEdits(items), previewChapter: previewChapter, previewBlocks: items.map(function (item) { return item.block; }) };
+  }
+
+  function planAiReferencedEdit(run, reference, previous) {
+    const requests = [run.request].concat(run.guides);
+    const intent = requests.join(" ");
+    if (cancelsAiEdit(requests[requests.length - 1])) return { message: "已取消修改。" };
+    const previousEdits = new Map((previous?.reference === reference ? previous.edits : []).map(function (edit) {
+      return [aiBlockKey(edit), edit];
+    }));
+    const segments = reference.segments.map(function (block) {
+      const before = block.text.slice(block.selected.start, block.selected.end);
+      return { block: block, before: before, after: previousEdits.get(aiBlockKey(block))?.previewAfter ?? before };
+    });
+    let instruction;
+    for (const request of requests) {
+      const explicit = parseAiEdit(request);
+      const wording = request.match(/^(?:请)?(?:改成|改为|换成|替换为|新内容(?:是|为))\s*(.+)$/s);
+      if (explicit && (explicit.source || explicit.paragraph || explicit.append)) instruction = explicit;
+      else if (wording) instruction = { replacement: aiQuotedText(wording[1].trim().replace(/([”」』"])[。！!]+$/, "$1")) };
+    }
+    const current = segments.map(function (item) { return item.after; });
+    if (instruction?.append) {
+      segments[segments.length - 1].after += instruction.append;
+    } else if (instruction?.paragraph) {
+      const position = instruction.paragraph.match(aiParagraphPosition);
+      const index = position[1] ? aiOrdinal(position[1]) - 1 : /最后|末尾/.test(position[0]) ? segments.length - 1 : 0;
+      if (segments[index]) segments[index].after = instruction.replacement;
+    } else if (instruction && (!instruction.source || /^(?:(?:框选|选中|引用)的?(?:文字|内容|这段)?|选区(?:内容)?|这(?:段|部分|几段)(?:内容|文字|话)?|这些内容|上述内容|该段(?:内容)?)$/.test(instruction.source))) {
+      const lines = segments.length === 1 ? [instruction.replacement] : instruction.replacement.split(/\r?\n/);
+      if (lines.length === segments.length) segments.forEach(function (item, index) { item.after = lines[index]; });
+    } else if (instruction?.source) {
+      const { source, replacement } = instruction;
+      const targets = segments.filter(function (item) { return item.after.includes(source); });
+      (instruction.all ? targets : targets.slice(0, 1)).forEach(function (item) {
+        item.after = instruction.all ? item.after.split(source).join(replacement) : item.after.replace(source, function () { return replacement; });
+      });
+    } else if (aiRewriteIntent.test(intent) || aiConciseIntent.test(intent) || /润色|整理|梳理|正式|详细|展开|补充|具体|突出/.test(intent)) {
+      const detail = /详细|展开|补充|具体|突出/;
+      const wording = requests.findLast(function (request) { return aiConciseIntent.test(request) || detail.test(request); }) || intent;
+      const style = aiConciseIntent.test(wording) ? "concise" : "formal";
+      const [note, briefNote] = /资格|证明|核验|初评|公告/.test(reference.text)
+        ? ["可逐项记录判断依据和材料来源，并将尚未核实的信息标注为待确认，便于后续复核。", "记录判断依据和材料来源，待核实事项标注为待确认。"]
+        : ["可按顺序说明各环节的执行要求和核对结果，便于逐项跟进。", "逐项说明执行要求和核对结果。"];
+      segments.forEach(function (item) {
+        item.after = style === "concise" ? aiCondensedText(item.after) : aiEditedText(item.after, aiStyleReplacements(item.after, style));
+        if (style === "concise") item.after = item.after.replace(note, briefNote);
+      });
+      if (style === "formal" && /详细|展开|补充|具体|突出|重新(?:编写|组织)|重写|梳理/.test(intent)) {
+        const last = segments[segments.length - 1];
+        const wantsDetail = detail.test(wording);
+        if (last.after.trim().length >= 12 && !last.after.includes(note) &&
+          (wantsDetail || segments.every(function (item, index) { return item.after === current[index]; }))) {
+          last.after += (/[。；！？]\s*$/.test(last.after) ? "" : "。") + note;
+        }
+      }
+    }
+    if (segments.every(function (item, index) { return item.after === current[index]; })) {
+      segments.forEach(function (item) {
+        const { block } = item;
+        item.after = aiPreviewText(item.after, block.paragraph && block.selected.start === 0 && block.selected.end === block.text.length);
       });
     }
-    state.aiAttachments = [];
-    renderAiAttachments();
+    return { edits: aiPreviewEdits(segments), reference: reference };
   }
 
-  function showAiInlineStatus(title, description, done, autoDismiss) {
-    const status = one("#bidAiInlineStatus");
-    const action = one("#bidAiInlineStatusAction");
-    window.clearTimeout(state.aiStatusTimer);
-    state.aiStatusTimer = 0;
-    status.classList.remove("hidden");
-    status.classList.toggle("done", Boolean(done));
-    one("#bidAiInlineStatusTitle").textContent = title;
-    one("#bidAiInlineStatusDescription").textContent = description || "";
-    action.textContent = done ? "知道了" : "停止 Esc";
-    action.classList.toggle("hidden", Boolean(autoDismiss));
-    if (autoDismiss) state.aiStatusTimer = window.setTimeout(hideAiInlineStatus, 3200);
-  }
-
-  function hideAiInlineStatus() {
-    const status = one("#bidAiInlineStatus");
-    window.clearTimeout(state.aiStatusTimer);
-    state.aiStatusTimer = 0;
-    status.classList.add("hidden");
-    status.classList.remove("done");
-  }
-
-  function scrollAiChatToBottom() {
-    const body = one("#bidAiChatBody");
-    window.requestAnimationFrame(function () { body.scrollTop = body.scrollHeight; });
-  }
-
-  function cancelAiGeneration() {
-    if (!state.aiThinking && !state.aiTypingTimer) return;
-    state.generationToken += 1;
-    state.aiThinking = false;
-    window.clearInterval(state.aiElapsedTimer);
-    window.clearInterval(state.aiTypingTimer);
-    state.aiElapsedTimer = 0;
-    state.aiTypingTimer = 0;
-    if (state.candidate && state.candidate.element) state.candidate.element.remove();
-    state.candidate = null;
-    clearSourceHighlight();
-    all(".bid-ai-message.ai-process:not(.complete)", one("#bidAiMessages")).forEach(function (message) {
-      message.classList.add("complete", "stopped");
-      one(".bid-thinking-box", message).classList.add("collapsed");
-      one(".bid-thinking-head", message).setAttribute("aria-expanded", "false");
-      one(".bid-thinking-spinner", message).classList.add("done");
-      one(".bid-thinking-time", message).textContent = "已停止";
-    });
-    showAiInlineStatus("已停止生成", "本次 AI 编辑已停止，正文内容保持不变", true, true);
-  }
-
-  function resetAiComposer(clearSelection) {
-    state.aiAction = "";
-    const composer = one("#bidAiComposer");
-    composer.classList.remove("has-action");
-    one("#bidAiActionPrefix").classList.add("hidden");
-    one("#bidAiInput").value = "";
-    one("#bidAiInput").placeholder = "向 AI 编辑助手提问，或先在正文中选择内容并右键发起 AI 写作";
-    one("#bidAiInputHint").textContent = "选择正文后右键发起 · Enter 发送";
-    one("#bidAiSubtitle").innerHTML = "<i></i>内容由 AI 生成";
-    all(".bid-ai-chip-row button").forEach(function (button) { button.classList.remove("active"); });
-    if (clearSelection) {
-      clearAiAttachments(true);
-      state.selection = null;
-      clearSourceHighlight();
+  function planAiRun(run, blocks, previous) {
+    if (cancelsAiEdit(run.request)) return { message: "已取消修改。" };
+    const update = parseAiEdit(run.request);
+    const adjustsReference = previous?.reference && !update?.analysis &&
+      !aiScopedBlocks(blocks, run.request).located &&
+      (previous.adjustingReference || /^(?:请)?(?:再|继续|这段|这部分|改成|改为|换成)/.test(run.request));
+    if (run.reference || adjustsReference) return planAiReferencedEdit(run, run.reference || previous.reference, previous);
+    let instruction = update;
+    let scope = update ? "" : run.request;
+    let styles = [];
+    for (const guide of run.guides) {
+      if (pausesAiEdit(guide)) continue;
+      const focus = guide.match(/^(?:请)?重点(?:梳理|整理|调整|关注)\s*(.+?)[。！!]*$/);
+      if (instruction?.chapter && focus) {
+        instruction = Object.assign({}, instruction, { focus: aiQuotedText(focus[1].trim()) });
+        continue;
+      }
+      const next = parseAiEdit(guide);
+      const wording = guide.match(/^(?:请)?(?:改成|改为|换成|替换为|新内容(?:是|为))\s*(.+)$/s);
+      if (next && (!next.style || !instruction)) {
+        instruction = next;
+        scope = "";
+        styles = [];
+      } else if (wording && instruction && !instruction.style) {
+        const text = aiQuotedText(wording[1].trim().replace(/([”」』"])[。！!]+$/, "$1"));
+        instruction = Object.assign({}, instruction, instruction.append ? { append: text } : { replacement: text });
+      } else {
+        const search = aiScopedBlocks(blocks, guide);
+        const hasScope = search.located || search.message || aiParagraphPosition.test(guide) ||
+          /^(?:请)?(?:全部|所有|都)(?:都)?(?:修改|替换|改掉|改)?[。！!]*$/.test(guide);
+        if (hasScope) {
+          const paragraphOnly = !search.located && !search.message && aiParagraphPosition.test(guide);
+          scope = paragraphOnly && scope ? scope + " " + guide : guide;
+        }
+        if (next && next.style) styles.push(next.style);
+      }
     }
-    updateAiTarget();
-    if (!one("#bidAiMessages").children.length) one("#bidAiWelcome").classList.remove("hidden");
-  }
-
-  function setAiAction(action, focusInput) {
-    const operation = aiOperations[action] || aiOperations.custom;
-    state.aiAction = action || "custom";
-    setAiPanel(true);
-    updateAiTarget();
-    const composer = one("#bidAiComposer");
-    composer.classList.add("has-action");
-    one("#bidAiActionPrefix").textContent = operation.label + "：";
-    one("#bidAiActionPrefix").classList.remove("hidden");
-    one("#bidAiTargetBadge").textContent = operation.label;
-    one("#bidAiSubtitle").innerHTML = "<i></i>当前操作：" + escapeHtml(operation.label);
-    all(".bid-ai-chip-row button").forEach(function (button) { button.classList.toggle("active", button.getAttribute("data-ai-action") === action); });
-    const input = one("#bidAiInput");
-    input.placeholder = operation.placeholder;
-    one("#bidAiInputHint").textContent = selectionIsReady() ? "已带入选区 · Enter 发送" : "请先在正文中选择内容";
-    if (selectionIsReady()) {
-      one("#bidAiWelcome").classList.add("hidden");
-      markSelectedBlocks(state.selection.range);
-    } else {
-      one("#bidAiWelcome").classList.remove("hidden");
-      toast("请先在正文中选择需要处理的章节或文字", "warning", "#bidAiPanel");
+    const context = [instruction?.context, scope].filter(Boolean).join(" ");
+    if (!instruction) return aiFallbackPlan(run, blocks, context, previous);
+    const documentId = run.documentId || state.activeId;
+    let plan = createAiEditPlan(instruction, blocks, scope, previous, documentId);
+    for (const style of styles) {
+      if (!plan.edits) break;
+      const refinement = createAiEditPlan({ context: "再调整措辞", style: style }, blocks, "", plan, documentId);
+      if (refinement.edits) plan = refinement;
     }
-    if (focusInput) window.setTimeout(function () { input.focus(); }, 40);
+    if (plan.edits?.length || plan.analysis || instruction.analysis || plan.otherDocument) return plan;
+    return aiFallbackPlan(run, blocks, context, previous);
   }
 
-  function sendAiMessage() {
+  function finishAiRun(run) {
+    const chat = run.chat;
+    const version = currentAiVersion();
+    const activeDocument = run.documentId === state.activeId;
+    let snapshot = activeDocument ? pagesForVersionSnapshot(run.documentId) :
+      state.aiChatsByDocument.get(run.documentId).pages;
+    completeAiRunDisplay(run, false);
+    if (!version || (!run.readOnly && !editableAiVersion(version))) {
+      expireAiDraft(null, chat);
+      appendAiMessage("当前版本不可编辑。", chat);
+      return;
+    }
+    if (!run.request && !run.guides.length) {
+      appendAiMessage("已收到素材。", chat);
+      return;
+    }
+    let blocks = run.blocks;
+    let request = run;
+    if (!matchesAiDraft(run, version, snapshot, chat.documentId)) {
+      if (activeDocument) {
+        blocks = aiDocumentBlocks(all(".bid-page-content", pagesRoot()));
+      } else {
+        snapshot = pagesForVersionSnapshot(run.documentId, version.id);
+        const template = document.createElement("template");
+        template.innerHTML = snapshot.map(function (html, index) { return pageMarkup(data[run.documentId].pages[index], html); }).join("");
+        blocks = aiDocumentBlocks(all(".bid-page-content", template.content));
+      }
+      if (run.reference) {
+        const reference = rebindAiReference(run.reference, blocks);
+        if (!reference) {
+          appendAiMessage("请重新框选要修改的正文。", chat);
+          return;
+        }
+        request = { ...run, reference: reference };
+      }
+    }
+    const previous = chat.draft;
+    const canRefine = previous && matchesAiDraft(previous, version, snapshot, chat.documentId);
+    const plan = planAiRun(request, blocks, canRefine ? previous : null);
+    if (previous && (!canRefine || plan.edits?.length)) {
+      setAiDraftStatus(previous, canRefine ? "已更新" : "已失效", "gray");
+      chat.draft = null;
+    }
+    if (plan.edits?.length) {
+      if (!editableAiVersion(version)) {
+        appendAiMessage("当前版本不可编辑。", chat);
+        return;
+      }
+      const refersToMaterials = /素材|材料|附件|所发的图片/.test([run.request].concat(run.guides).join(" "));
+      const materials = refersToMaterials ? chat.sentAttachments.slice() : run.attachments;
+      const retained = canRefine && plan.chapter && previous.chapter?.title === plan.chapter.title ? previous.materials : [];
+      plan.request = aiRunRequest(request, plan.reference);
+      showAiDraft(plan, snapshot, version, materials.length ? materials : retained, null, chat);
+      return;
+    }
+    if (chat === state.aiChat) syncAiComposer();
+    if (plan.analysis) showAiAnalysis(plan.analysis, chat);
+    else appendAiMessage(plan.message, chat);
+  }
+
+  function sendAiDraftCommand(request, action) {
+    const generating = Boolean(state.aiChat.run);
+    appendAiUserMessage(request, []);
+    if (generating) {
+      if (action === "cancel") {
+        stopAiRun();
+        appendAiMessage("已停止生成。");
+      } else {
+        appendAiMessage("预览生成后，请再确认修改。");
+      }
+      return;
+    }
+    if (action === "cancel") cancelAiDraft();
+    else applyAiDraft(currentAiVersion());
+  }
+
+  function sendAiMessage(fromKeyboard = false) {
+    const chat = state.aiChat;
     const input = one("#bidAiInput");
     const request = input.value.trim();
-    if (state.aiThinking || state.aiTypingTimer) {
-      toast("AI 正在处理当前要求，请稍候");
+    const attachments = chat.attachments;
+    const run = chat.run;
+    if (!request && !attachments.length) {
+      if (!fromKeyboard) stopAiRun(true);
       return;
     }
-    if (!selectionIsReady()) {
-      toast("请先选择需要处理的章节或文字", "warning", "#bidAiPanel");
-      return;
-    }
-    const action = state.aiAction || "rewrite";
-    const operation = aiOperations[action] || aiOperations.custom;
-    const attachments = state.aiAttachments.slice();
-    appendAiUserMessage(operation.label + "：" + (request || "保持事实、参数和承诺不变，按当前章节语境优化表达"), attachments);
-    input.value = "";
-    clearAiAttachments(false);
-    one("#bidAiInputHint").textContent = "已带入选区 · Enter 发送";
-    generateCandidate(action, request, attachments);
-  }
 
-  function showAiMenu(event) {
-    captureEditorSelection();
-    if (!selectionIsReady()) return;
-    event.preventDefault();
-    const menu = one("#aiWriteMenu");
-    menu.classList.remove("hidden");
-    one("#aiMenuSelectionPreview").textContent = "已选择 " + state.selection.text.length + " 字 · " + state.selection.text.slice(0, 20) + (state.selection.text.length > 20 ? "…" : "");
-    const left = Math.min(event.clientX, window.innerWidth - 260);
-    const top = Math.min(event.clientY, window.innerHeight - 470);
-    menu.style.left = Math.max(10, left) + "px";
-    menu.style.top = Math.max(10, top) + "px";
+    const confirmation = !attachments.length && confirmsAiDraft(request);
+    const cancellation = !attachments.length && cancelsAiEdit(request);
+    if (confirmation || cancellation) {
+      input.value = "";
+      syncAiComposer();
+      sendAiDraftCommand(request, confirmation ? "confirm" : "cancel");
+      input.focus();
+      return;
+    }
+    collapseAiResults(chat);
+    appendAiUserMessage(request, attachments, Boolean(run));
+    chat.sentAttachments.push(...attachments);
+    input.value = "";
+    chat.attachments = [];
+    renderAiAttachments();
+    input.focus();
+
+    if (run) {
+      if (request) run.guides.push(request);
+      run.attachments.push(...attachments);
+      scheduleAiRun(run, 0);
+      return;
+    }
+    const version = currentAiVersion();
+    const readOnly = Boolean(parseAiEdit(request)?.analysis);
+    if (!version || (!readOnly && !editableAiVersion(version))) {
+      expireAiDraft();
+      appendAiMessage("当前版本不可编辑。");
+      return;
+    }
+    startAiRun(request, attachments, version, readOnly);
   }
 
   function decorateFigures() {
@@ -2593,7 +3889,7 @@
     const walker = document.createTreeWalker(pagesRoot(), NodeFilter.SHOW_TEXT, {
       acceptNode: function (node) {
         const parent = node.parentElement;
-        if (!parent || parent.closest("[contenteditable='false'], .ai-inline-candidate, .doc-image-tools")) return NodeFilter.FILTER_REJECT;
+        if (!parent || parent.closest("[contenteditable='false'], .doc-image-tools")) return NodeFilter.FILTER_REJECT;
         return node.nodeValue && node.nodeValue.toLocaleLowerCase("zh-CN").indexOf(query.toLocaleLowerCase("zh-CN")) !== -1 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       }
     });
@@ -2671,23 +3967,57 @@
 
   function bindAiPanelResize() {
     const handle = one("#bidAiResizeHandle");
-    handle.addEventListener("mousedown", function (event) {
-      if (one("#bidAiPanel").classList.contains("maximized")) return;
+    const panel = one("#bidAiPanel");
+    const pageStyle = document.body.style;
+    let drag = null;
+
+    function viewportWidth() {
+      return document.documentElement.clientWidth;
+    }
+
+    function setWidthValue(width, viewport) {
+      handle.setAttribute("aria-valuenow", String(viewport ? Math.round(width / viewport * 100) : 0));
+    }
+
+    function resizePanel(requestedWidth) {
+      const viewport = viewportWidth();
+      const width = Math.max(0, Math.min(viewport, requestedWidth));
+      pageStyle.setProperty("--bid-ai-width", width + "px");
+      setWidthValue(width, viewport);
+    }
+
+    function syncResizeHandle() {
+      const viewport = viewportWidth();
+      pageStyle.setProperty("--bid-ai-viewport-width", viewport + "px");
+      setWidthValue(panel.getBoundingClientRect().width, viewport);
+    }
+
+    handle.addEventListener("pointerdown", function (event) {
+      if (event.button !== 0 || drag || panel.classList.contains("maximized")) return;
       event.preventDefault();
+      const offset = event.clientX - panel.getBoundingClientRect().left;
+      handle.setPointerCapture(event.pointerId);
+      drag = { pointerId: event.pointerId, offset: offset };
       document.body.classList.add("bid-ai-resizing");
-      function move(moveEvent) {
-        state.aiWidth = Math.max(330, Math.min(620, window.innerWidth - moveEvent.clientX));
-        one("#bidAiPanel").style.width = state.aiWidth + "px";
-        document.body.style.setProperty("--bid-ai-width", state.aiWidth + "px");
-      }
-      function stop() {
-        document.body.classList.remove("bid-ai-resizing");
-        document.removeEventListener("mousemove", move);
-        document.removeEventListener("mouseup", stop);
-      }
-      document.addEventListener("mousemove", move);
-      document.addEventListener("mouseup", stop);
     });
+    handle.addEventListener("pointermove", function (event) {
+      if (drag?.pointerId === event.pointerId) resizePanel(viewportWidth() - event.clientX + drag.offset);
+    });
+    handle.addEventListener("lostpointercapture", function (event) {
+      if (drag?.pointerId !== event.pointerId) return;
+      drag = null;
+      document.body.classList.remove("bid-ai-resizing");
+    });
+    handle.addEventListener("keydown", function (event) {
+      if (panel.classList.contains("maximized")) return;
+      const width = panel.getBoundingClientRect().width;
+      const widths = { ArrowLeft: width + 24, ArrowRight: width - 24, Home: 0, End: viewportWidth() };
+      if (!Object.hasOwn(widths, event.key)) return;
+      event.preventDefault();
+      resizePanel(widths[event.key]);
+    });
+    window.addEventListener("resize", syncResizeHandle);
+    syncResizeHandle();
   }
 
   function bindEvents() {
@@ -2717,7 +4047,6 @@
     });
     pagesRoot().addEventListener("input", markDirty);
     pagesRoot().addEventListener("input", function () { window.requestAnimationFrame(positionFocusedQualityComment); });
-    pagesRoot().addEventListener("contextmenu", showAiMenu);
     pagesRoot().addEventListener("click", function (event) {
       const qualityMark = event.target.closest("[data-quality-issue-id]");
       if (qualityMark) {
@@ -2735,11 +4064,36 @@
     });
     pagesRoot().addEventListener("keyup", captureEditorSelection);
     pagesRoot().addEventListener("mouseup", captureEditorSelection);
-    document.addEventListener("selectionchange", captureEditorSelection);
-    document.addEventListener("click", function (event) {
-      if (!event.target.closest("#aiWriteMenu")) one("#aiWriteMenu").classList.add("hidden");
+    document.addEventListener("selectionchange", function () {
+      captureEditorSelection();
+      updateAiSelectionTrigger();
     });
     one("#bidDocumentCanvas").addEventListener("scroll", function () { window.requestAnimationFrame(updateActivePageFromScroll); });
+    window.addEventListener("scroll", positionAiSelection, { passive: true, capture: true });
+    window.addEventListener("resize", positionAiSelection);
+
+    const selectionBox = one("#bidAiSelection");
+    const selectionTrigger = one("#bidAiSelectionTrigger");
+    const selectionForm = one("#bidAiSelectionForm");
+    const selectionInput = one("#bidAiSelectionInput");
+    selectionTrigger.addEventListener("pointerdown", function (event) { event.preventDefault(); });
+    selectionTrigger.addEventListener("click", openAiSelection);
+    selectionForm.addEventListener("submit", sendAiSelection);
+    one("#bidAiSelectionCancel").addEventListener("click", dismissAiSelection);
+    selectionInput.addEventListener("input", function () {
+      one("#bidAiSelectionSend").disabled = !selectionInput.value.trim();
+      one("#bidAiSelectionError").classList.add("hidden");
+      positionAiSelection();
+    });
+    selectionInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault();
+        selectionForm.requestSubmit();
+      }
+    });
+    document.addEventListener("pointerdown", function (event) {
+      if (state.aiSelectionRange && !state.aiSelectionReference && !selectionBox.contains(event.target)) dismissAiSelection();
+    });
 
     one("#saveBidDocument").addEventListener("click", openSaveBidVersionModal);
     one("#saveCurrentBidDocument").addEventListener("click", function () { saveCurrentVersion(true); });
@@ -2768,53 +4122,58 @@
     one("#zoomRange").addEventListener("input", function (event) { setZoom(event.target.value); });
     one("#zoomReset").addEventListener("click", function () { setZoom(100); });
 
-    one("#bidAiLauncher").addEventListener("click", openAiForSelection);
-    one("#closeBidAi").addEventListener("click", function () { cancelAiGeneration(); hideAiInlineStatus(); setAiPanel(false); resetAiComposer(true); });
+    one("#bidAiLauncher").addEventListener("click", function () {
+      openAiAssistant(true);
+      one("#bidAiInput").focus();
+    });
+    one("#closeBidAi").addEventListener("click", function () { setAiPanel(false); });
+    one("#newBidAiChat").addEventListener("click", startAiChat);
+    one("#bidAiChatTabs").addEventListener("keydown", handleAiChatTabKeys);
+    const deleteChatDialog = one("#bidAiDeleteChat");
+    deleteChatDialog.addEventListener("close", function () {
+      const chat = state.aiChatToDelete;
+      state.aiChatToDelete = null;
+      if (chat && deleteChatDialog.returnValue === "delete") deleteAiChat(chat);
+    });
     one("#minimizeBidAi").addEventListener("click", function () { setAiPanel(false); });
     one("#maximizeBidAi").addEventListener("click", function () {
       const panel = one("#bidAiPanel");
       panel.classList.toggle("maximized");
       document.body.classList.toggle("bid-ai-open", panel.classList.contains("open") && !panel.classList.contains("maximized"));
     });
-    all("[data-ai-action]").forEach(function (button) {
-      button.addEventListener("click", function () {
-        const action = button.getAttribute("data-ai-action");
-        one("#aiWriteMenu").classList.add("hidden");
-        setAiAction(action, true);
-      });
-    });
-    one("#clearBidAiTarget").addEventListener("click", function () { resetAiComposer(true); });
-    one("#sendBidAiMessage").addEventListener("click", sendAiMessage);
+    one("#sendBidAiMessage").addEventListener("click", function () { sendAiMessage(); });
     one("#bidAiUploadImage").addEventListener("click", function () { one("#bidAiImageInput").click(); });
     one("#bidAiUploadFile").addEventListener("click", function () { one("#bidAiFileInput").click(); });
     one("#bidAiImageInput").addEventListener("change", function (event) {
-      Array.from(event.target.files || []).forEach(function (file) { addAiAttachment("image", file); });
+      addAiAttachments(event.target.files || []);
       event.target.value = "";
     });
     one("#bidAiFileInput").addEventListener("change", function (event) {
-      Array.from(event.target.files || []).forEach(function (file) { addAiAttachment("file", file); });
+      addAiAttachments(event.target.files || []);
       event.target.value = "";
     });
-    one("#bidAiInlineStatusAction").addEventListener("click", function () {
-      if (one("#bidAiInlineStatus").classList.contains("done")) hideAiInlineStatus();
-      else cancelAiGeneration();
-    });
-    one("#bidAiInput").addEventListener("keydown", function (event) {
-      if (event.key === "Enter" && !event.shiftKey) {
+    const aiInput = one("#bidAiInput");
+    aiInput.addEventListener("input", syncAiComposer);
+    aiInput.addEventListener("paste", handleAiPaste);
+    aiInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
-        sendAiMessage();
+        sendAiMessage(true);
       }
     });
-    pagesRoot().addEventListener("click", function (event) {
-      const action = event.target.closest("[data-candidate-action]");
-      if (!action) return;
-      handleCandidateAction(action.getAttribute("data-candidate-action"));
+    const imageDialog = one("#bidAiImageDialog");
+    imageDialog.addEventListener("click", function (event) {
+      if (event.target === imageDialog) imageDialog.close();
     });
-    one("#bidAiMessages").addEventListener("click", function (event) {
-      const action = event.target.closest("[data-ai-result-action]");
-      if (!action || action.disabled) return;
-      handleCandidateAction(action.getAttribute("data-ai-result-action"));
+    imageDialog.addEventListener("close", function () {
+      one("#bidAiImageOriginal").removeAttribute("src");
+      one("#bidAiImageDownload").removeAttribute("href");
     });
+    one("#bidAiImageOriginal").addEventListener("error", function (event) {
+      event.currentTarget.classList.add("hidden");
+      one("#bidAiImageError").classList.remove("hidden");
+    });
+    window.addEventListener("message", sendAiAttachmentToPreview);
 
     one("#toggleQualityReviewDetails").addEventListener("click", function () {
       const mode = one("#qualityReviewStatusCard").getAttribute("data-task-mode") || "quality";
@@ -2953,6 +4312,17 @@
     });
 
     document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && !event.isComposing && state.aiSelectionRange &&
+        (selectionBox.contains(event.target) || pagesRoot().contains(event.target))) {
+        event.preventDefault();
+        dismissAiSelection();
+        return;
+      }
+      if (event.key === "Escape" && !event.isComposing && state.aiChat?.run && one("#bidAiPanel").contains(event.target)) {
+        event.preventDefault();
+        stopAiRun(true);
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         saveCurrentVersion(true);
@@ -2961,7 +4331,6 @@
         event.preventDefault();
         setFindOpen(true);
       }
-      if (event.key === "Escape" && state.aiThinking && !one("#bidAiInlineStatus").classList.contains("done")) cancelAiGeneration();
       if (event.key === "Escape" && !one("#bidEditorFind").classList.contains("hidden")) setFindOpen(false);
     });
     window.addEventListener("beforeunload", function (event) {
