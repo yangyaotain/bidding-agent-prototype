@@ -23,14 +23,14 @@
     close: '<svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg>'
   };
 
-  const currentUser = {
+  const currentUser = window.BiddingDemoSession.bindModel("current-user:v1", {
     name: "李明远",
     avatar: "李",
     account: "toubiao",
     role: "管理员",
     phone: "13800001001",
     email: "limingyuan@bidtech.cn"
-  };
+  });
   let currentPassword = "123456";
   window.AppCurrentUser = currentUser;
 
@@ -313,6 +313,7 @@
     currentUser.avatar = name.slice(0, 1);
     currentUser.phone = phone;
     currentUser.email = email;
+    window.BiddingDemoSession.saveModel("current-user:v1", currentUser);
     document.getElementById("userTriggerAvatar").textContent = currentUser.avatar;
     document.getElementById("userTriggerName").textContent = currentUser.name;
     document.getElementById("userSummaryAvatar").textContent = currentUser.avatar;

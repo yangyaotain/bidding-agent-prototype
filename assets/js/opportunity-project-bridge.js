@@ -93,8 +93,8 @@
     text(".result-source-paper-brand", project.name);
     document.querySelectorAll(".result-source-paper footer span").forEach(function (node) { node.textContent = project.fileName; });
     text("#personMaterialFactor em", "人员及资格证明需补充真实材料");
-    text("#confirmGenerateModal .generate-summary strong", "生成本项目响应文件");
-    text("#confirmGenerateModal .generate-summary span", "技术标 8 页、商务标 8 页，按当前项目采购要求建立响应关联。");
+    text("#confirmGenerateModal .generate-summary-title", "生成本项目响应文件");
+    text("#confirmGenerateModal .generate-summary-description", "技术标 8 页、商务标 8 页，按当前项目采购要求建立响应关联。");
     text(".forecast-quick-list .green-text", "待补充材料");
     document.querySelectorAll(".score-impact-list em, .score-factor-list em").forEach(function (node) { node.textContent = "根据本项目要求核对相关证明材料"; });
     document.querySelectorAll(".readiness-factor-list em").forEach(function (node) { node.textContent = "根据本项目要求核对相关证明材料"; });

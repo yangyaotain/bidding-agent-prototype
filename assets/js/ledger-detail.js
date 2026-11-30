@@ -145,15 +145,15 @@
 
   function loadRecord() {
     const id = new URLSearchParams(window.location.search).get("id") || "";
-    let records = [];
+    let records = window.BiddingLedgerData ? window.BiddingLedgerData.all() : [];
     let selected = null;
     try {
-      const parsed = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "[]");
-      if (Array.isArray(parsed)) records = parsed;
+      const parsed = JSON.parse(window.BiddingDemoSession.localStorage.getItem(STORAGE_KEY) || "[]");
+      if (!window.BiddingLedgerData && Array.isArray(parsed)) records = parsed;
     } catch (error) {
-      records = [];
+      if (!window.BiddingLedgerData) records = [];
     }
-    try { selected = JSON.parse(window.sessionStorage.getItem("biddingLedgerSelectedRecord") || "null"); } catch (error) { selected = null; }
+    try { selected = JSON.parse(window.BiddingDemoSession.sessionStorage.getItem("biddingLedgerSelectedRecord") || "null"); } catch (error) { selected = null; }
     return records.find(function (record) { return record.id === id; }) || (selected && (!id || selected.id === id) ? selected : null);
   }
 

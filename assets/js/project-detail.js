@@ -16,18 +16,22 @@
     return next;
   }
 
+  function setProcessDetailsOpen(details, toggle, open) {
+    if (!details || !toggle) return;
+    if (open) details.removeAttribute("hidden");
+    else details.setAttribute("hidden", "");
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.classList.toggle("active", open);
+    const label = toggle.querySelector("span:last-child");
+    if (label) label.textContent = open ? "收起详情" : "展开详情";
+  }
+
   function initFilePage() {
     const parseDetailsToggle = one("#toggleFileParseDetails");
     const parseDetails = one("#fileParseStatusDetails");
     if (parseDetailsToggle && parseDetails) {
       parseDetailsToggle.addEventListener("click", function () {
-        const willOpen = parseDetails.hasAttribute("hidden");
-        if (willOpen) parseDetails.removeAttribute("hidden");
-        else parseDetails.setAttribute("hidden", "");
-        parseDetailsToggle.setAttribute("aria-expanded", String(willOpen));
-        parseDetailsToggle.classList.toggle("active", willOpen);
-        const label = parseDetailsToggle.querySelector("span:last-child");
-        if (label) label.textContent = willOpen ? "收起详情" : "展开详情";
+        setProcessDetailsOpen(parseDetails, parseDetailsToggle, parseDetails.hasAttribute("hidden"));
       });
     }
 
@@ -198,9 +202,9 @@
       const storageKey = "biddingParseStartedAt:" + projectId;
       let startedAt = Date.now();
       try {
-        const savedStartedAt = Number(window.sessionStorage.getItem(storageKey));
+        const savedStartedAt = Number(window.BiddingDemoSession.sessionStorage.getItem(storageKey));
         if (savedStartedAt > 0) startedAt = savedStartedAt;
-        else window.sessionStorage.setItem(storageKey, String(startedAt));
+        else window.BiddingDemoSession.sessionStorage.setItem(storageKey, String(startedAt));
       } catch (error) { /* storage unavailable */ }
 
       const stepNames = {
@@ -370,6 +374,7 @@
           if (noteHint) noteHint.textContent = "解析耗时约 15 秒 · AI 已完成资格研判和投标事项整理";
         }
         updateWorkspaceProgress(100, "生成解析结果", 6);
+        setProcessDetailsOpen(parseDetails, parseDetailsToggle, false);
 
         const completedProject = Object.assign({}, currentProject, {
           status: "ongoing",
@@ -388,7 +393,7 @@
         if (currentProject.workspaceProfile && window.ProjectWorkspaceData) completedProject.analysis = window.ProjectWorkspaceData.analysis(completedProject);
         window.BiddingProjectStore.save(currentProject.id, completedProject);
         try {
-          window.sessionStorage.removeItem(storageKey);
+          window.BiddingDemoSession.sessionStorage.removeItem(storageKey);
         } catch (error) { /* storage unavailable */ }
         toast("AI 已完成解析，正在进入解析结果");
         window.setTimeout(function () {
@@ -526,7 +531,7 @@
       if (confirmLabel) confirmLabel.textContent = "正在启动解析";
       const parsingProject = saveCurrentProject({ status: "parsing", stage: "解析中", progress: 6, fileName: fileNameFromRow(one("[data-project-file-row]")) });
       try {
-        window.sessionStorage.setItem("biddingParseStartedAt:" + (parsingProject.id || "BID-202601-001"), String(Date.now()));
+        window.BiddingDemoSession.sessionStorage.setItem("biddingParseStartedAt:" + (parsingProject.id || "BID-202601-001"), String(Date.now()));
       } catch (error) { /* storage unavailable */ }
       window.setTimeout(function () {
         window.projectPrototype.closeLayers();
@@ -805,14 +810,11 @@
     const scoreForecastDetails = one("#scoreForecastStatusDetails");
     const scoreForecastDetailsToggle = one("#toggleScoreForecastDetails");
     const confirmScoreForecast = one("#confirmScoreForecast");
+    const forecastStateKey = "scoreForecast:v1:" + window.projectPrototype.currentProject.id;
+    const forecastState = window.BiddingDemoSession.bindModel(forecastStateKey, { startedAt: 0, completedAt: 0 });
 
     scoreForecastDetailsToggle.addEventListener("click", function () {
-      const willOpen = scoreForecastDetails.hasAttribute("hidden");
-      if (willOpen) scoreForecastDetails.removeAttribute("hidden");
-      else scoreForecastDetails.setAttribute("hidden", "");
-      scoreForecastDetailsToggle.setAttribute("aria-expanded", String(willOpen));
-      scoreForecastDetailsToggle.classList.toggle("active", willOpen);
-      scoreForecastDetailsToggle.querySelector("span:last-child").textContent = willOpen ? "收起详情" : "展开详情";
+      setProcessDetailsOpen(scoreForecastDetails, scoreForecastDetailsToggle, scoreForecastDetails.hasAttribute("hidden"));
     });
 
     function setScoreForecastTag(id, tone, text) {
@@ -856,7 +858,7 @@
       setScoreForecastTag("scoreForecastResultTaskStatus", currentStep < 3 ? "gray" : "blue", currentStep < 3 ? "等待中" : "进行中");
     }
 
-    function refreshScoreForecastResult() {
+    function refreshScoreForecastResult(persist = true) {
       one("#resultForecastScore").textContent = "86";
       one("#businessForecastScore").textContent = "预测 8 分";
       one("#businessReadinessTrack").style.width = "80%";
@@ -871,14 +873,18 @@
         one("#resultRecommendationText").textContent = "本次处理材料已纳入项目，最新预估分为 86 分；请继续核对资格证明、报价和关键承诺。";
         factor.querySelector("em").textContent = "本次处理材料已纳入，其他材料待补充";
       }
-      if (current.analysis) saveCurrentProject({ analysis: Object.assign({}, current.analysis, { forecastScore: 86, forecastAt: new Date().toISOString() }) });
+      if (persist && current.analysis) saveCurrentProject({ analysis: Object.assign({}, current.analysis, { forecastScore: 86, forecastAt: new Date().toISOString() }) });
     }
 
-    function startScoreForecastSimulation() {
+    function startScoreForecastSimulation(restoredAt) {
       const duration = 8000;
-      const startedAt = Date.now();
+      const startedAt = forecastState.startedAt || Date.now();
       const refreshIcon = '<svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M18.2 9A7 7 0 0 0 6.1 6.6L4 9M5.8 15A7 7 0 0 0 17.9 17.4L20 15"/></svg>';
       const successIcon = '<svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/><circle cx="12" cy="12" r="9"/></svg>';
+      if (restoredAt) { completeSimulation(restoredAt); return; }
+      forecastState.startedAt = startedAt;
+      forecastState.completedAt = 0;
+      window.BiddingDemoSession.saveModel(forecastStateKey, forecastState);
       scoreForecastCard.classList.remove("hidden", "completed");
       scoreForecastCard.classList.add("parsing");
       one("#scoreForecastStatusIcon").innerHTML = refreshIcon;
@@ -911,10 +917,10 @@
         updateScoreForecastTasks(currentStep, matterCount, knowledgeCount);
       }
 
-      function completeSimulation() {
-        const now = new Date();
+      function completeSimulation(completedAt) {
+        const now = new Date(completedAt || Date.now());
         const pad = function (value) { return String(value).padStart(2, "0"); };
-        scoreForecastCard.classList.remove("parsing");
+        scoreForecastCard.classList.remove("parsing", "hidden");
         scoreForecastCard.classList.add("completed");
         one("#scoreForecastStatusIcon").innerHTML = successIcon;
         one("#scoreForecastStatusTitle").textContent = "评分预测已更新";
@@ -938,13 +944,19 @@
         setScoreForecastTag("scoreForecastResultTaskStatus", "green", "已完成");
         one("#scoreForecastCompletedAt").textContent = pad(now.getMonth() + 1) + "-" + pad(now.getDate()) + " " + pad(now.getHours()) + ":" + pad(now.getMinutes());
         one("#scoreForecastCompleteNote").classList.remove("hidden");
-        refreshScoreForecastResult();
+        refreshScoreForecastResult(!completedAt);
         rerunScoreButton.disabled = false;
         rerunScoreButton.classList.remove("is-processing");
         rerunScoreButton.querySelector("span:last-child").textContent = "重新预测评分";
         confirmScoreForecast.disabled = false;
         confirmScoreForecast.querySelector("span:last-child").textContent = "确认重新预测";
-        toast("评分预测已更新：84 分提升至 86 分");
+        setProcessDetailsOpen(scoreForecastDetails, scoreForecastDetailsToggle, false);
+        if (!completedAt) {
+          forecastState.startedAt = 0;
+          forecastState.completedAt = now.getTime();
+          window.BiddingDemoSession.saveModel(forecastStateKey, forecastState);
+          toast("评分预测已更新：84 分提升至 86 分");
+        }
       }
 
       let timer = 0;
@@ -964,6 +976,8 @@
       window.projectPrototype.closeLayers();
       window.setTimeout(startScoreForecastSimulation, 160);
     });
+    if (forecastState.completedAt) startScoreForecastSimulation(forecastState.completedAt);
+    else if (forecastState.startedAt) startScoreForecastSimulation();
 
     const confirmButton = one("#confirmGenerateBid");
     if (confirmButton) confirmButton.addEventListener("click", function () {
@@ -973,10 +987,10 @@
       const projectId = project.id || "BID-202601-001";
       const startedAt = Date.now();
       try {
-        window.sessionStorage.removeItem("biddingQualityReview:v2:" + projectId);
-        window.sessionStorage.removeItem("biddingManualQualityReview:v1:" + projectId);
-        window.sessionStorage.removeItem("biddingWritingStartedAt:" + projectId);
-        window.sessionStorage.setItem("biddingWritingGeneration:v1:" + projectId, JSON.stringify({
+        window.BiddingDemoSession.sessionStorage.removeItem("biddingQualityReview:v2:" + projectId);
+        window.BiddingDemoSession.sessionStorage.removeItem("biddingManualQualityReview:v1:" + projectId);
+        window.BiddingDemoSession.sessionStorage.removeItem("biddingWritingStartedAt:" + projectId);
+        window.BiddingDemoSession.sessionStorage.setItem("biddingWritingGeneration:v1:" + projectId, JSON.stringify({
           status: "generating",
           startedAt: startedAt,
           completedAt: 0,

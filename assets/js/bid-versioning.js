@@ -11,12 +11,12 @@
   }
 
   function safeGet(key) {
-    try { return window.sessionStorage.getItem(key) || ""; } catch (error) { return ""; }
+    try { return window.BiddingDemoSession.sessionStorage.getItem(key) || ""; } catch (error) { return ""; }
   }
 
   function safeSet(key, value) {
     try {
-      window.sessionStorage.setItem(key, value);
+      window.BiddingDemoSession.sessionStorage.setItem(key, value);
       return true;
     } catch (error) {
       return false;
@@ -191,7 +191,7 @@
     let storage;
     const completed = [];
     try {
-      storage = window.sessionStorage;
+      storage = window.BiddingDemoSession.sessionStorage;
       for (const [key, value] of writes) {
         const previous = storage.getItem(key);
         storage.setItem(key, value);

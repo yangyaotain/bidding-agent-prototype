@@ -93,15 +93,16 @@
     <footer class="layer-footer"><button class="ghost-btn" type="button" data-close-layer><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></span><span>取消</span></button><button class="primary-btn danger" id="confirmReturnRevision" type="button"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></span><span>确认退回修改</span></button></footer>
   </section>
 
-  <section class="prototype-modal" id="approveManualReviewModal" aria-hidden="true" aria-label="确认人工质量审核通过">
+  <section class="prototype-modal wide project-confirm-modal" id="approveManualReviewModal" aria-hidden="true" aria-label="确认人工质量审核通过">
     <header class="layer-head"><div><h3>确认质量审核通过</h3><p>确认技术标和商务标送审成果无问题后，当前版本将进入交付归档。</p></div><button class="layer-close" type="button" data-close-layer aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
     <div class="layer-body">
-      <div class="manual-review-approval-files"><span>本次审核文件</span><strong>技术标.docx · 73 页</strong><strong>商务标.docx · 23 页</strong><small id="manualReviewApproveVersion">送审版本 V1.0.4</small></div>
+      <div class="manual-review-approval-files project-confirm-summary project-confirm-files"><span>本次审核文件</span><strong>技术标.docx · 73 页</strong><strong>商务标.docx · 23 页</strong><small id="manualReviewApproveVersion">送审版本 V1.0.4</small></div>
       <div class="info-alert"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg><div><strong>审核通过后进入交付归档</strong><span>交付归档将使用当前人工审核通过版本，继续完成正式文件下载与归档确认。</span></div></div>
     </div>
     <footer class="layer-footer"><button class="ghost-btn" type="button" data-close-layer><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></span><span>取消</span></button><button class="primary-btn" id="confirmApproveManualReview" type="button"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/><circle cx="12" cy="12" r="9"/></svg></span><span>确认审核通过</span></button></footer>
   </section>
 
+  <script src="../assets/js/prototype-session.js"></script>
   <script src="../assets/js/common.js"></script>
   <script src="../assets/js/project-data.js"></script>
   <script src="../assets/js/opportunity-project-bridge.js"></script>

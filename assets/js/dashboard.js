@@ -236,10 +236,10 @@
     setText("processingReminderText", data.knowledge.processing ? data.knowledge.processing + " 项资料正在识别或结构化处理" : "当前暂无解析中的资料");
     setText("resultReminderText", pending ? pending + " 个已投项目等待维护结果公告、得分与排名" : "当前暂无结果待维护的项目");
   }
-  function saveUi() { try { window.sessionStorage.setItem(uiKey, JSON.stringify(ui)); } catch (error) { /* Navigation still works without local view storage. */ } }
+  function saveUi() { try { window.BiddingDemoSession.sessionStorage.setItem(uiKey, JSON.stringify(ui)); } catch (error) { /* Navigation still works without local view storage. */ } }
   function restoreUi() {
     try {
-      const stored = JSON.parse(window.sessionStorage.getItem(uiKey) || "null");
+      const stored = JSON.parse(window.BiddingDemoSession.sessionStorage.getItem(uiKey) || "null");
       if (!stored) return;
       if (["opportunities", "projects"].includes(stored.tab)) ui.tab = stored.tab;
       if (["all", "confirmation", "approved", "urgent"].includes(stored.filter)) ui.filter = stored.filter;

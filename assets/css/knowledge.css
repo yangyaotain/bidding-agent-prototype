@@ -999,6 +999,25 @@ body.knowledge-layer-open {
   gap: 9px;
 }
 
+.knowledge-detail-grid > .knowledge-detail-full {
+  grid-column: 1 / -1;
+}
+
+.knowledge-detail-full > strong {
+  white-space: pre-wrap;
+}
+
+.knowledge-detail-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: var(--font-size-secondary);
+  line-height: 1.65;
+}
+
+.knowledge-detail-tags > .knowledge-detail-note {
+  margin-top: 0;
+}
+
 .knowledge-detail-file {
   display: flex !important;
   align-items: center;

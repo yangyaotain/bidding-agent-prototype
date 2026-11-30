@@ -40,15 +40,15 @@
   function copy(value) { return JSON.parse(JSON.stringify(value)); }
   function read(key, fallback) {
     for (const name of ["localStorage", "sessionStorage"]) {
-      try { const value = window[name].getItem(key); if (value) return JSON.parse(value); } catch (error) { /* Try the available storage. */ }
+      try { const value = window.BiddingDemoSession[name].getItem(key); if (value) return JSON.parse(value); } catch (error) { /* Try the available storage. */ }
     }
     return copy(fallback);
   }
   function write(key, value) {
     for (const name of ["localStorage", "sessionStorage"]) {
       try {
-        window[name].setItem(key, JSON.stringify(value));
-        if (name === "sessionStorage") { try { window.localStorage.removeItem(key); } catch (error) { /* The fallback remains available. */ } }
+        window.BiddingDemoSession[name].setItem(key, JSON.stringify(value));
+        if (name === "sessionStorage") { try { window.BiddingDemoSession.localStorage.removeItem(key); } catch (error) { /* The fallback remains available. */ } }
         return;
       } catch (error) { /* Try the available storage. */ }
     }
@@ -122,7 +122,7 @@
       registry.projects = (registry.projects || []).filter(function (project) { return project.id !== id; });
       registry.projects.unshift(next); write(registryKey, registry);
     }
-    try { window.sessionStorage.removeItem("biddingPendingProject"); } catch (error) { /* Legacy cache is optional. */ }
+    try { window.BiddingDemoSession.sessionStorage.removeItem("biddingPendingProject"); } catch (error) { /* Legacy cache is optional. */ }
     sync();
     if (window.projectPrototype && window.projectPrototype.currentProject && window.projectPrototype.currentProject.id === id && window.projectPrototype.updateHeader) window.projectPrototype.updateHeader(next);
     return next;
@@ -139,7 +139,7 @@
   function clearSession(ids) {
     const archived = {};
     try {
-      const storage = window.sessionStorage;
+      const storage = window.BiddingDemoSession.sessionStorage;
       for (let i = storage.length - 1; i >= 0; i -= 1) {
         const key = storage.key(i);
         if (ids.some(function (id) { return key === "biddingParseStartedAt:" + id || key.endsWith(":" + id) || key.includes(":" + id + ":"); })) { archived[key] = storage.getItem(key); storage.removeItem(key); }
@@ -193,11 +193,11 @@
 
   // Migrate the previous single-project cache once; opportunity records stay authoritative.
   try {
-    const legacy = JSON.parse(window.sessionStorage.getItem("biddingPendingProject") || "null");
+    const legacy = JSON.parse(window.BiddingDemoSession.sessionStorage.getItem("biddingPendingProject") || "null");
     if (legacy && !legacy.opportunityId) {
       const registry = read(registryKey, { projects: [], deleted: [] });
       if (!registry.projects.some(function (project) { return project.id === legacy.id; }) && !(registry.deleted || []).includes(legacy.id)) { registry.projects.unshift(legacy); write(registryKey, registry); }
-      window.sessionStorage.removeItem("biddingPendingProject");
+      window.BiddingDemoSession.sessionStorage.removeItem("biddingPendingProject");
     }
   } catch (error) { /* Legacy storage may be unavailable. */ }
   sync();

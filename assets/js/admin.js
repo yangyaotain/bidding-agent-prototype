@@ -13,6 +13,8 @@
     { id: "USER-008", name: "何佳宁", account: "hejn", phone: "13800001008", email: "hejianing@bidtech.cn", role: "user", remark: "负责知识资料维护", status: "enabled", createdAt: "2026-07-08 10:26", lastLogin: "2026-07-15 11:18" }
   ];
 
+  const userState = window.BiddingDemoSession.bindModel("users:v1", { users: users });
+  users = userState.users;
   let editingUserId = "";
   let pendingUserId = "";
   let pendingAction = "";
@@ -89,6 +91,8 @@
   }
 
   function renderUsers() {
+    userState.users = users;
+    window.BiddingDemoSession.saveModel("users:v1", userState);
     closeActionMenus();
     const filtered = users.filter(userMatches);
     const body = document.getElementById("userTableBody");

@@ -67,7 +67,7 @@
   let storage = null;
   ["localStorage", "sessionStorage"].some(function (name) {
     try {
-      const candidate = window[name];
+      const candidate = window.BiddingDemoSession[name];
       candidate.setItem(KEY + ":probe", "1");
       candidate.removeItem(KEY + ":probe");
       storage = candidate;
@@ -511,17 +511,6 @@
   state = completePrimarySources(completeStatusSamples(cleanStoredPresentation(upgradePreset(state))));
   completeOpportunityAssessments(state);
   let restoredDefaults = false;
-  function isOpportunityDocument() {
-    const current = window.location || (typeof location !== "undefined" ? location : {});
-    return /(?:^|\/)(?:opportunities|opportunity-detail)\.html$/i.test(String(current.pathname || current.href || "").split(/[?#]/)[0].replace(/\\/g, "/"));
-  }
-  function isPageReload() {
-    try {
-      const performance = window.performance;
-      const entry = performance && performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
-      return entry ? entry.type === "reload" : Boolean(performance && performance.navigation && performance.navigation.type === 1);
-    } catch (error) { return false; }
-  }
   function restoreOpportunitySamples(next) {
     const previous = { at: stamp(), opportunities: copy(next.opportunities), candidates: copy(next.candidates || []), projects: copy(next.projects) };
     if (!next.beforeOpportunitySamples) next.beforeOpportunitySamples = previous;
@@ -550,12 +539,13 @@
     // Restart only the execution clock; saved rules, source settings and collection history remain intact.
     next.collection.lastRun = Date.now();
     try {
-      const pending = JSON.parse(window.sessionStorage.getItem("biddingPendingProject"));
-      if (pending && (removedProjects.has(pending.id) || resetIds.has(pending.opportunityId))) window.sessionStorage.removeItem("biddingPendingProject");
+      const pending = JSON.parse(window.BiddingDemoSession.sessionStorage.getItem("biddingPendingProject"));
+      if (pending && (removedProjects.has(pending.id) || resetIds.has(pending.opportunityId))) window.BiddingDemoSession.sessionStorage.removeItem("biddingPendingProject");
     } catch (error) { /* Unrelated project sessions and unavailable storage stay untouched. */ }
     restoredDefaults = true;
   }
-  if (isOpportunityDocument() && (isPageReload() || !state.opportunitySampleRound)) restoreOpportunitySamples(state);
+  // The shared bootstrap starts a new round before any module reads its cache.
+  if (!state.opportunitySampleRound) restoreOpportunitySamples(state);
   seedCollectionSamples(state);
   function commit(next) {
     completePrimarySources(next);

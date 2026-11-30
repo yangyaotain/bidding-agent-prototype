@@ -3,7 +3,7 @@
 
   const data = window.KnowledgePrototypeData || { peopleRecords: [], peopleProfiles: [] };
   const requestedId = new URLSearchParams(window.location.search).get("id");
-  const person = data.peopleRecords.find(function (item) { return item.id === requestedId; }) || data.peopleRecords[0];
+  const person = requestedId ? data.peopleRecords.find(function (item) { return item.id === requestedId; }) : data.peopleRecords[0];
   const profile = data.peopleProfiles.find(function (item) { return person && item.id === person.id; }) || null;
   const root = document.getElementById("personProfilePage");
   const modal = document.getElementById("personSubrecordModal");
@@ -284,7 +284,8 @@
     document.getElementById("personSubrecordSubtitle").textContent = item ? "可修改解析信息，也可重新上传来源文件并重新解析。" : "上传资料后，AI 将自动提取信息并关联到“" + person.name + "”。";
     if (item) {
       const config = recordFileConfig(type);
-      document.getElementById("personSubrecordFields").innerHTML = '<div class="knowledge-current-file full"><span>当前来源文件</span>' + fileCell(item.name, item.file, recordSummary(type, item)) + '</div><div class="knowledge-form-field full"><label>重新上传来源文件</label><label class="knowledge-upload-zone compact" for="subrecordFile"><span class="knowledge-upload-icon">' + icons.upload + '</span><strong>点击选择新文件</strong><span>' + config.hint + '；不选择则保留当前文件</span><input id="subrecordFile" type="file" accept="' + config.accept + '"/></label></div><div class="knowledge-batch-status full" id="subrecordParseStatus">未选择新文件，将保留当前来源文件</div><div class="knowledge-ai-extract knowledge-parsed-fields full" id="subrecordParsedFields"><div class="knowledge-ai-extract-head"><span>' + icons.edit + '</span><div><strong>编辑解析信息</strong><small>修改后将更新当前人员资料记录</small></div></div><div class="knowledge-form-grid">' + parsedSubrecordFields(type, item.file, item) + '</div></div>';
+      const informationTitle = { certificate: "证书信息", experience: "项目经历信息", material: "证明材料信息" }[type];
+      document.getElementById("personSubrecordFields").innerHTML = '<div class="knowledge-current-file full"><span>当前来源文件</span>' + fileCell(item.name, item.file, recordSummary(type, item)) + '</div><div class="knowledge-form-field full"><label>重新上传来源文件</label><label class="knowledge-upload-zone compact" for="subrecordFile"><span class="knowledge-upload-icon">' + icons.upload + '</span><strong>点击选择新文件</strong><span>' + config.hint + '；不选择则保留当前文件</span><input id="subrecordFile" type="file" accept="' + config.accept + '"/></label></div><div class="knowledge-batch-status full" id="subrecordParseStatus">未选择新文件，将保留当前来源文件</div><div class="knowledge-ai-extract knowledge-parsed-fields full" id="subrecordParsedFields"><div class="knowledge-ai-extract-head"><span>' + icons.edit + '</span><div><strong>' + informationTitle + '</strong><small>修改后将更新当前人员资料记录</small></div></div><div class="knowledge-form-grid">' + parsedSubrecordFields(type, item.file, item) + '</div></div>';
       document.getElementById("subrecordFile").addEventListener("change", function () { const file = this.files && this.files[0]; if (file) startSubrecordParsing(file); });
       setSubrecordButton("保存修改", icons.check, false);
     } else {
@@ -342,6 +343,7 @@
       item.sourceFileUrl = "";
     }
     item.updatedAt = new Date().toISOString().slice(0, 10);
+    data.save();
     closeRecordModal();
     renderShell();
     window.showToast(editMode ? "“" + item.name + "”已更新" + (replacedFile ? "，新来源文件已重新解析" : "") : "“" + item.name + "”已导入并关联人员", "success");
@@ -352,7 +354,7 @@
   });
   document.getElementById("savePersonSubrecord").addEventListener("click", saveSubrecord);
   document.addEventListener("knowledge-person-record-edit-request", function (event) {
-    if (!event.detail || person.lifecycleState === "archived") return;
+    if (!event.detail || !person || person.lifecycleState === "archived") return;
     const item = findRecord(event.detail.type, event.detail.id);
     if (item) openRecordModal(event.detail.type, item);
   });

@@ -21,6 +21,7 @@
   };
   const reviews = { pending: ["待确认", "blue"], approved: ["已确认投标", "green"], rejected: ["已放弃", "gray"], transferred: ["已转项目", "green"] };
   const pageParams = new URLSearchParams(location.search);
+  if (window.BiddingDemoSession.resetView) Array.from(pageParams.keys()).forEach(function (key) { if (key !== "id") pageParams.delete(key); });
   const ui = { tab: pageParams.get("tab") || "list", page: 1, sourcePage: 1, runPage: positivePage(pageParams.get("runPage")), metric: ["pending", "approved", "urgent", "transferred"].includes(pageParams.get("metric")) ? pageParams.get("metric") : "", busy: false, collectingSource: "", checkingSource: "", scheduledCollecting: false, files: [], timer: null };
   let activeAction = null;
   let activeSourceEdit = null;
@@ -1387,7 +1388,7 @@
     window.setInterval(tickOpportunityTiming, 1000);
     document.addEventListener("visibilitychange", function () { if (!document.hidden) tickOpportunityTiming(); });
     window.addEventListener("resize", function () { const form = one("#opModalForm"); if (form) resizeRuleFields(form); });
-    window.addEventListener("storage", function (event) { if (event.key === store.key) { guard(function () { store.refresh(); if (activeAction && one("#opModal.open")) checkActionContext(); else if (!one(".prototype-modal.open") && !ui.busy) render(); }); toast(activeAction && activeAction.invalid ? "机会内容已变化，请查看弹窗中的提示。" : "其他页面更新了机会数据，已同步最新记录。"); } });
+    window.addEventListener("storage", function (event) { if (event.key === store.key || (store.storage && store.storage.matchesKey(event.key, store.key))) { guard(function () { store.refresh(); if (activeAction && one("#opModal.open")) checkActionContext(); else if (!one(".prototype-modal.open") && !ui.busy) render(); }); toast(activeAction && activeAction.invalid ? "机会内容已变化，请查看弹窗中的提示。" : "其他页面更新了机会数据，已同步最新记录。"); } });
     window.addEventListener("pageshow", function (event) { if (event.persisted) guard(function () { store.refresh(); render(); }); });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();

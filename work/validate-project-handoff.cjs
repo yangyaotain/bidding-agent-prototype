@@ -9,6 +9,7 @@ function context(path="project-files.html", type="navigate") {
   const win = { localStorage, sessionStorage, location: { pathname: "/pages/" + path, search: "", href: "file:///pages/" + path }, performance: { getEntriesByType: () => [{type}] }, setTimeout: () => 0 };
   win.window = win; win.URLSearchParams = URLSearchParams; win.TextEncoder = TextEncoder; win.Uint8Array = Uint8Array; win.DataView = DataView;
   const c = vm.createContext(win);
+  require("./demo-test-context.cjs").prepare(c);
   for (const file of ["project-data", "opportunity-store", "opportunity-project-bridge"]) vm.runInContext(fs.readFileSync("assets/js/" + file + ".js","utf8"), c, { filename: file });
   return c;
 }
@@ -55,11 +56,11 @@ function reload(c, path, type) { return context(path,type); }
   assert.equal(docs.business.pages.length,8);
   assert(docs.technical.pages.every(page=>page.html.includes(transferred.name) && !page.html.includes("港口")));
   const marker = "biddingWordFlow:v1:" + projectId + ":technical";
-  sessionStorage.setItem(marker,JSON.stringify({pages:["保留的编辑内容"]}));
-  sessionStorage.setItem("biddingManualQualityReview:v1:"+projectId,"审核记录");
-  sessionStorage.setItem("biddingWordFlow:v1:"+a.id+":technical","独立项目正文");
-  c=reload(c,"project-quality.html","reload");s=c.BiddingProjectStore;
-  assert(sessionStorage.getItem(marker));
+  c.BiddingDemoSession.sessionStorage.setItem(marker,JSON.stringify({pages:["保留的编辑内容"]}));
+  c.BiddingDemoSession.sessionStorage.setItem("biddingManualQualityReview:v1:"+projectId,"审核记录");
+  c.BiddingDemoSession.sessionStorage.setItem("biddingWordFlow:v1:"+a.id+":technical","独立项目正文");
+  c=reload(c,"project-quality.html","navigate");s=c.BiddingProjectStore;
+  assert(c.BiddingDemoSession.sessionStorage.getItem(marker));
   assert(s.get(projectId));
   c=reload(c,"opportunities.html","navigate"); assert(c.BiddingProjectStore.get(projectId));
   const historyCount=c.OpportunityStore.get().runs.length;
@@ -67,14 +68,12 @@ function reload(c, path, type) { return context(path,type); }
   c=reload(c,"opportunities.html","reload");s=c.BiddingProjectStore;o=c.OpportunityStore;
   assert.equal(o.find(opportunity.id).review,"approved");
   assert.equal(s.get(projectId),null);
-  assert.equal(sessionStorage.getItem(marker),null);
-  assert.equal(sessionStorage.getItem("biddingManualQualityReview:v1:"+projectId),null);
-  assert.equal(sessionStorage.getItem("biddingWordFlow:v1:"+a.id+":technical"),"独立项目正文");
-  assert(s.get(a.id) && s.get(b.id));
+  assert.equal(c.BiddingDemoSession.sessionStorage.getItem(marker),null);
+  assert.equal(c.BiddingDemoSession.sessionStorage.getItem("biddingManualQualityReview:v1:"+projectId),null);
+  assert.equal(c.BiddingDemoSession.sessionStorage.getItem("biddingWordFlow:v1:"+a.id+":technical"),null);
+  assert.equal(s.get(a.id),null);assert.equal(s.get(b.id),null);
   assert.equal(JSON.stringify(o.get().rules),rules);
   assert.equal(o.get().runs.length,historyCount);
-  const archivedRound=o.get().previousOpportunityRound || o.get().beforeOpportunitySamples;
-  assert(archivedRound.projectWorkspace[marker]);
   const baseline=s.get("BID-OP-OP023");
   assert.equal(baseline.opportunityScore,97);
   assert.equal(baseline.sourceOpportunity.assessment.result.score,97);
@@ -88,7 +87,7 @@ function reload(c, path, type) { return context(path,type); }
   c.document = { createElement: () => { let value=""; return {set innerHTML(html){value=html;},querySelectorAll:()=>[],get textContent(){return value.replace(/<[^>]*>/g," ");}}; } };
   vm.runInContext(fs.readFileSync("assets/js/bid-versioning.js","utf8"),c);
   vm.runInContext(fs.readFileSync("assets/js/project-document-export.js","utf8"),c);
-  const project=s.get(a.id), version=c.BiddingBidVersions.load(project)[0];
+  const project=s.create(input), version=c.BiddingBidVersions.load(project)[0];
   c.BiddingBidVersions.saveSnapshot(project,version.id,"technical",["<h1>当前版本独立正文</h1><p>不使用其他项目内容</p>"]);
   const word=c.BiddingProjectExport.file(project,version,"technical","docx");
   const zip=await JSZip.loadAsync(Buffer.from(word));
@@ -98,5 +97,5 @@ function reload(c, path, type) { return context(path,type); }
   assert(Buffer.from(pdf).toString("utf8").startsWith("%PDF-1.4"));
   const { PDFDocument } = require("C:/Users/Yangy/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/pdf-lib");
   const parsed=await PDFDocument.load(pdf);assert.equal(parsed.getPageCount(),1);
-  console.log("PASS: both creation paths, phase updates, file persistence, frozen source assessment, reset isolation, deletion, own DOCX/PDF snapshots.");
+  console.log("PASS: both creation paths, phase updates, navigation linkage, frozen source assessment, whole-round refresh, deletion, own DOCX/PDF snapshots.");
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -2316,6 +2316,129 @@
   border-top: 1px solid var(--line);
 }
 
+/* Shared layout for project submission and review confirmation dialogs. */
+.project-confirm-modal .layer-head > div {
+  min-width: 0;
+}
+
+.project-confirm-modal .layer-head p {
+  line-height: 1.6;
+}
+
+.project-confirm-modal .layer-close {
+  flex-shrink: 0;
+}
+
+.project-confirm-modal .layer-body {
+  display: grid;
+  gap: 14px;
+}
+
+.project-confirm-modal .project-confirm-summary {
+  margin: 0;
+  padding: 12px 14px;
+  display: grid;
+  align-items: center;
+  gap: 8px 16px;
+  background: #f8fbff;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+
+.project-confirm-modal .project-confirm-summary > span,
+.project-confirm-modal .project-confirm-summary > small {
+  font-size: var(--font-size-secondary);
+  line-height: 1.6;
+}
+
+.project-confirm-modal .project-confirm-summary > strong {
+  font-size: var(--font-size-control);
+  line-height: 1.6;
+}
+
+.project-confirm-modal .project-confirm-files {
+  grid-template-columns: max-content max-content max-content minmax(max-content, 1fr);
+  overflow-x: auto;
+}
+
+.project-confirm-modal .project-confirm-files > * {
+  white-space: nowrap;
+}
+
+.project-confirm-modal .project-confirm-files > small {
+  justify-self: end;
+}
+
+.project-confirm-modal .project-confirm-issue {
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+}
+
+.project-confirm-modal .project-confirm-issue > span {
+  grid-row: 1 / 3;
+  white-space: nowrap;
+}
+
+.project-confirm-modal .project-confirm-issue > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.project-confirm-modal .project-confirm-issue > small {
+  grid-column: 2;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.project-confirm-modal .info-alert {
+  margin: 0;
+  grid-template-columns: 26px minmax(0, 1fr);
+  align-items: start;
+}
+
+.project-confirm-modal .info-alert > svg {
+  margin: 0;
+}
+
+.project-confirm-modal .info-alert > div,
+.project-confirm-modal .generate-summary > div {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.project-confirm-modal .info-alert strong {
+  line-height: 1.5;
+}
+
+.project-confirm-modal .info-alert > div > span {
+  line-height: 1.65;
+}
+
+.project-confirm-modal .generate-summary {
+  margin-bottom: 0;
+  align-items: start;
+}
+
+.project-confirm-modal .generate-summary-icon {
+  display: grid;
+  margin-top: 0;
+  color: var(--primary);
+}
+
+@media (max-width: 740px) {
+  .project-confirm-modal .project-confirm-files {
+    grid-template-columns: repeat(2, max-content);
+    justify-content: space-between;
+  }
+
+  .project-confirm-modal .project-confirm-files > span,
+  .project-confirm-modal .project-confirm-files > small {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
 .source-quote {
   margin: 14px 0;
   padding: 14px;
@@ -3681,6 +3804,46 @@
 .generate-summary span { display: block; }
 .generate-summary strong { color: var(--heading); font-size: 13px; }
 .generate-summary span { margin-top: 5px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+
+/* Keep generation confirmation layout isolated from other dialogs. */
+#confirmGenerateModal .layer-body {
+  display: grid;
+  gap: 14px;
+}
+
+#confirmGenerateModal .generate-summary,
+#confirmGenerateModal .info-alert {
+  margin-bottom: 0;
+  padding: 14px;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: start;
+}
+
+#confirmGenerateModal .generate-summary-icon {
+  display: grid;
+  margin-top: 0;
+  color: var(--primary);
+}
+
+#confirmGenerateModal .info-alert > svg {
+  margin: 2px auto 0;
+}
+
+#confirmGenerateModal .generate-summary-copy,
+#confirmGenerateModal .info-alert > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#confirmGenerateModal .generate-summary-title,
+#confirmGenerateModal .info-alert strong {
+  line-height: 1.5;
+}
+
+#confirmGenerateModal .generate-summary-description,
+#confirmGenerateModal .info-alert > div > span {
+  line-height: 1.65;
+}
 
 /* AI writing workspace and docked assistant */
 .writing-generation-card {

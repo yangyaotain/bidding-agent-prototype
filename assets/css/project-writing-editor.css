@@ -1124,17 +1124,14 @@ body.bid-ai-resizing * { cursor: col-resize !important; user-select: none !impor
 .bid-ai-draft-disclosure[open] .bid-ai-draft-arrow { transform: rotate(180deg); }
 .bid-ai-draft-status { flex: none; }
 .bid-ai-draft-message .bid-ai-draft-scope { display: block; padding: 9px 12px; color: var(--heading); font-weight: 650; border-bottom: 1px solid var(--line); }
-.bid-ai-draft-message p.bid-ai-draft-source { padding: 8px 12px; color: var(--muted); background: var(--bg); font-size: var(--font-size-secondary); }
-.bid-ai-draft-items { max-height: 350px; overflow: auto; }
-.bid-ai-draft-items.bid-ai-history-result { max-height: none; overflow: visible; }
-.bid-ai-result { display: grid; gap: 8px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.bid-ai-result + .bid-ai-result { border-top: 1px solid var(--line); }
-.bid-ai-result-table { overflow-x: auto; }
-.bid-ai-result-table table { width: 100%; border-collapse: collapse; }
-.bid-ai-result-table th,
-.bid-ai-result-table td { padding: 5px 8px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
-.bid-ai-result-table th { color: var(--heading); background: var(--primary-panel-bg); }
-.bid-ai-chapter-subheading { color: var(--heading); }
+.bid-ai-change-summary { display: grid; gap: 14px; padding: 12px; font-size: var(--font-size-body); line-height: 1.65; overflow-wrap: anywhere; }
+.bid-ai-change-summary strong { color: var(--heading); font-weight: 650; }
+.bid-ai-change-summary p { margin: 4px 0 0; white-space: normal; }
+.bid-ai-change-summary ul { display: grid; gap: 10px; margin: 7px 0 0; padding-left: 18px; }
+.bid-ai-change-summary li { min-width: 0; }
+.bid-ai-change-summary li p { color: var(--muted); }
+.bid-ai-change-summary li p.bid-ai-change-detail { color: var(--text); }
+.bid-ai-change-focus-label { color: var(--heading); font-weight: 650; }
 .bid-ai-draft-actions { padding: 0 12px 11px; display: flex; flex-wrap: wrap; gap: 6px; }
 .bid-ai-draft-actions button:disabled { opacity: .5; cursor: not-allowed; }
 .bid-ai-analysis { padding: 10px 12px; }

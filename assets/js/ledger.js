@@ -357,7 +357,7 @@
   function loadRecords() {
     let stored = [];
     try {
-      const parsed = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "[]");
+      const parsed = JSON.parse(window.BiddingDemoSession.localStorage.getItem(STORAGE_KEY) || "[]");
       if (Array.isArray(parsed)) stored = parsed;
     } catch (error) {
       stored = [];
@@ -372,14 +372,14 @@
   }
 
   function persistRecords() {
-    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(records)); } catch (error) { /* storage unavailable */ }
+    try { window.BiddingDemoSession.localStorage.setItem(STORAGE_KEY, JSON.stringify(records)); } catch (error) { /* storage unavailable */ }
   }
 
   let records = loadRecords();
 
   // Home uses the same normalized records without initializing ledger controls.
   window.BiddingLedgerData = { all: loadRecords };
-  if (document.body.getAttribute("data-page") === "dashboard") return;
+  if (document.body.getAttribute("data-page") === "dashboard" || document.body.classList.contains("ledger-detail-page")) return;
 
   function recordById(id) {
     return records.find(function (item) { return item.id === id; });
@@ -905,7 +905,7 @@
       owner: document.getElementById("ledgerOwnerFilter").value,
       fee: document.getElementById("ledgerFeeFilter").value
     };
-    try { window.sessionStorage.setItem("biddingLedgerListState", JSON.stringify(state)); } catch (error) { /* storage unavailable */ }
+    try { window.BiddingDemoSession.sessionStorage.setItem("biddingLedgerListState", JSON.stringify(state)); } catch (error) { /* storage unavailable */ }
     try {
       // Keep each history entry's own view, without adding entries or changing its URL.
       window.history.replaceState(Object.assign({}, window.history.state || {}, { biddingLedgerView: state }), "");
@@ -914,10 +914,11 @@
   }
 
   function restoreListState() {
+    if (window.BiddingDemoSession.restoredDefaults || window.BiddingDemoSession.resetView) return;
     // A detail return carries its own source view, independent of later list visits.
     let state = historyListState() || entryListState();
     if (!state) {
-      try { state = JSON.parse(window.sessionStorage.getItem("biddingLedgerListState") || "null"); } catch (error) { state = null; }
+      try { state = JSON.parse(window.BiddingDemoSession.sessionStorage.getItem("biddingLedgerListState") || "null"); } catch (error) { state = null; }
     }
     if (!state || typeof state !== "object" || Array.isArray(state)) return;
     activeFilter = ["all", "pending", "won", "lost"].indexOf(state.activeFilter) === -1 ? "all" : state.activeFilter;
@@ -963,7 +964,7 @@
     if (!record) return;
     persistRecords();
     const sourceState = saveListState();
-    try { window.sessionStorage.setItem("biddingLedgerSelectedRecord", JSON.stringify(record)); } catch (error) { /* storage unavailable */ }
+    try { window.BiddingDemoSession.sessionStorage.setItem("biddingLedgerSelectedRecord", JSON.stringify(record)); } catch (error) { /* storage unavailable */ }
     const params = new URLSearchParams({ id: record.id, returnState: JSON.stringify(sourceState) });
     window.location.href = "ledger-detail.html?" + params.toString();
   }

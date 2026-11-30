@@ -16,6 +16,7 @@
   };
   const isCatalogPage = Object.prototype.hasOwnProperty.call(catalogCollections, activeSection);
   const overviewRecords = [].concat(
+    (data.assets || []).filter(function (item) { return item.category === "pending"; }),
     data.companyRecords || [], data.certificates || [], data.peopleRecords || [], data.caseRecords || [],
     data.solutionRecords || [], data.businessRecords || [], data.templateRecords || [], data.chartRecords || [], data.historyRecords || []
   );
@@ -442,6 +443,11 @@
     const allowedTabs = Array.from(document.querySelectorAll("[data-knowledge-tab]")).map(function (button) { return button.getAttribute("data-knowledge-tab"); });
     document.addEventListener("knowledge-record-changed", function (event) {
       const detail = event.detail || {};
+      if (["create-person", "import-person"].includes(detail.action) && Array.isArray(detail.records)) {
+        if (!isPeoplePage && !isCatalogPage) detail.records.slice().reverse().forEach(function (record) { overviewRecords.unshift(record); });
+        renderCurrentPage();
+        return;
+      }
       if (detail.action === "create" && Array.isArray(detail.records)) {
         if (!isPeoplePage && !isCatalogPage) {
           detail.records.slice().reverse().forEach(function (record) { overviewRecords.unshift(record); });

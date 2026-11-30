@@ -6,6 +6,7 @@ function storage() {
 function load(local=storage(),session=storage(),page="opportunities.html",reload=false) {
   const w={localStorage:local,sessionStorage:session,location:{pathname:"/pages/"+page,search:"",href:"/pages/"+page},performance:{getEntriesByType:()=>[{type:reload?"reload":"navigate"}]},AppCurrentUser:{name:"李明远",role:"管理员"},URL,URLSearchParams,setTimeout:()=>0};
   w.window=w; w.clearTimeout=()=>{}; vm.createContext(w);
+  require("./demo-test-context.cjs").prepare(w);
   for(const name of ["project-data","knowledge-data","opportunity-evidence","opportunity-store"])vm.runInContext(fs.readFileSync("assets/js/"+name+".js","utf8"),w);
   return w;
 }
@@ -75,7 +76,7 @@ function fresh(){const w=load();return {w,s:w.OpportunityStore};}
   assert(reset.OpportunityStore.contextMessage("OP003",old).includes("机会记录已变化"));
   assert.equal(JSON.stringify(reset.OpportunityStore.get().runs),runs);
   assert.equal(JSON.stringify(reset.OpportunityStore.get().rules),rules);
-  assert(reset.BiddingProjectStore.get(ordinary.id));
+  assert.equal(reset.BiddingProjectStore.get(ordinary.id),null);
 }
 // Invoke the real action/render functions with a small DOM stub. No service or browser.
 function uiContext(id="",detail=false) {
@@ -381,7 +382,7 @@ assert(fs.readFileSync("assets/js/opportunities.js","utf8").includes("72 小时�
 {
   const {w,s}=fresh(),previous=s.copy(s.get());
   previous.rules[0].sources=["S1"];
-  w.localStorage.setItem(s.key,JSON.stringify(previous));
+  w.BiddingDemoSession.localStorage.setItem(s.key,JSON.stringify(previous));
   const current=load(w.localStorage).OpportunityStore,rule=current.get().rules[0];
   assert(!Object.hasOwn(rule,"sources"));assert.equal(JSON.stringify(rule.legacySources),'["S1"]');
   const revision=rule.revision,basis=current.ruleBasis(rule);
@@ -419,7 +420,7 @@ assert(fs.readFileSync("assets/js/opportunities.js","utf8").includes("72 小时�
     assert(u.sourceCollectionView(source).includes(latest.at));assert.equal(source.lastSuccess,latest.at);
   });
   const local=w.localStorage;
-  const reloaded=load(local,storage(),"opportunities.html",true).OpportunityStore;
+  const reloaded=load(local,storage(),"opportunities.html",false).OpportunityStore;
   assert.equal(JSON.stringify(reloaded.get().runs),JSON.stringify(initial));
   const oldName=s.get().sources[1].name;
   s.saveSource(Object.assign({},s.get().sources[1],{name:"深圳政府采购公告平台"}),"S2");
@@ -494,7 +495,7 @@ assert(fs.readFileSync("assets/js/opportunities.js","utf8").includes("72 小时�
   const source=s.get().sources[0],secret="Fixture-Only-Password-4921",initialRuns=s.get().runs.length;
   const login=s.saveSource(Object.assign({},source,{accessMode:"login",loginMethod:"password",loginAccount:"supplier_ops_01",loginPassword:secret}),source.id).source;
   assert(login.passwordSet&&login.status==="pending");assert.equal(s.sourceAccess(login).state,"pending");
-  assert(!JSON.stringify(s.get()).includes(secret));assert(!w.localStorage.getItem(s.key).includes(secret));
+  assert(!JSON.stringify(s.get()).includes(secret));assert(!w.BiddingDemoSession.localStorage.getItem(s.key).includes(secret));
   assert(!Object.hasOwn(login,"loginPassword"));
   assert.throws(()=>s.collect("S1"),/来源/);assert.equal(s.get().runs.length,initialRuns);
   const authenticated=s.checkSource("S1",s.sourceConfig(login));
@@ -520,14 +521,14 @@ assert(fs.readFileSync("assets/js/opportunities.js","utf8").includes("72 小时�
 {
   const {w,s}=fresh();const previous=s.copy(s.get());
   Object.assign(previous.sources[2],{accessMode:"login",loginMethod:"manual",loginState:"active",loginExpiresAt:Date.now()+3600000,status:"ready"});
-  w.localStorage.setItem(s.key,JSON.stringify(previous));
+  w.BiddingDemoSession.localStorage.setItem(s.key,JSON.stringify(previous));
   const migrated=load(w.localStorage).OpportunityStore,source=migrated.get().sources[2];
   assert.equal(source.loginMethod,"password");assert.equal(source.loginState,"pending");assert.equal(source.status,"pending");
   assert(!source.passwordSet&&source.loginExpiresAt===0);assert.equal(source.previousLoginSetup.method,"manual");
   assert.equal(migrated.sourceAccess(source).state,"pending");assert.equal(migrated.get().runs.length,previous.runs.length);
   assert.equal(migrated.authorizeSource,undefined);
   assert.throws(()=>migrated.saveSource(Object.assign({},source,{loginMethod:"manual"}),source.id),/仅支持账号密码/);
-  assert(!w.localStorage.getItem(s.key).includes('"loginPassword"'));
+  assert(!w.BiddingDemoSession.localStorage.getItem(s.key).includes('"loginPassword"'));
 }
 {
   const {w,s,u,node}=uiContext();
@@ -1472,13 +1473,13 @@ for(const tab of ["rules","sources","runs"]){
   const {s}=fresh(),current=s.find("OP016");assert(current.history.some(row=>row.previousAssessmentSnapshot&&row.previousAssessmentSnapshot.result.score===95));
   assert(current.history.some(row=>row.action==="采集入库"&&row.score===95));
 }
-// Refreshing an existing total-only example rebuilds a complete current sample and archives the untouched prior round.
+// A real refresh starts a default round; changes from the previous round do not survive.
 {
   const {w,s}=fresh();s.change(next=>{const saved=next.opportunities.find(x=>x.id==="OP016").assessmentSnapshot;saved.result.details=[];saved.result.score=95;delete saved.result.qualificationMatch;});
   const old=s.copy(s.find("OP016").assessmentSnapshot),runs=JSON.stringify(s.get().runs),rules=JSON.stringify(s.get().rules);
   const loaded=load(w.localStorage,w.sessionStorage,"opportunity-detail.html",true).OpportunityStore;
   assert.equal(loaded.find("OP016").assessmentSnapshot.result.details.length,5);
-  assert.equal(JSON.stringify(loaded.get().previousOpportunityRound.opportunities.find(x=>x.id==="OP016").assessmentSnapshot),JSON.stringify(old));
+  assert(!loaded.get().previousOpportunityRound);
   assert.equal(JSON.stringify(loaded.get().runs),runs);assert.equal(JSON.stringify(loaded.get().rules),rules);
 }
 // Existing merged sources normalize to the original intake site without touching saved scores or history.
@@ -1489,7 +1490,7 @@ for(const tab of ["rules","sources","runs"]){
   item.noticeUrl="https://first.example/notices/old-entry.html";
   item.noticeUrls={S2:"https://first.example/notices/original.html",S1:"https://second.example/notices/repost.html",S3:"https://third.example/notices/repost.html"};
   const score=JSON.stringify(item.assessmentSnapshot),history=JSON.stringify(item.history),changes=JSON.stringify(item.changes),runs=JSON.stringify(stored.runs),projects=JSON.stringify(stored.projects);
-  w.localStorage.setItem(s.key,JSON.stringify(stored));
+  w.BiddingDemoSession.localStorage.setItem(s.key,JSON.stringify(stored));
   const restored=load(w.localStorage,w.sessionStorage),current=restored.OpportunityStore.find(item.id);
   assert.equal(current.sourceIds.join(","),"S2");assert.equal(current.noticeUrl,item.noticeUrls.S2);
   assert.equal(Object.keys(current.noticeUrls).join(","),"S2");

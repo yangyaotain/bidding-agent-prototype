@@ -18,7 +18,9 @@
   let bidVersions = versionApi ? versionApi.load(currentProject) : [];
   let activeArchiveVersionId = "";
   const issueIds = ["Q-T-001", "Q-T-002", "Q-B-001", "Q-B-002", "Q-B-003"];
-  let archiveCompleted = false;
+  const deliveryStateKey = "delivery:v1:" + currentProject.id;
+  const deliveryState = window.BiddingDemoSession.bindModel(deliveryStateKey, { knowledge: [], complete: false });
+  let archiveCompleted = Boolean(deliveryState.complete);
 
   function selectedDeliveryVersion() {
     if (!versionApi) return null;
@@ -40,12 +42,12 @@
   }
 
   function safeStorageGet(key) {
-    try { return window.sessionStorage.getItem(key) || ""; } catch (error) { return ""; }
+    try { return window.BiddingDemoSession.sessionStorage.getItem(key) || ""; } catch (error) { return ""; }
   }
 
   function safeStorageSet(key, value) {
     try {
-      window.sessionStorage.setItem(key, value);
+      window.BiddingDemoSession.sessionStorage.setItem(key, value);
       return true;
     } catch (error) {
       return false;
@@ -342,7 +344,7 @@
     const storageKey = "biddingLedgerRecords";
     let stored = [];
     try {
-      const parsed = JSON.parse(window.localStorage.getItem(storageKey) || "[]");
+      const parsed = JSON.parse(window.BiddingDemoSession.localStorage.getItem(storageKey) || "[]");
       if (Array.isArray(parsed)) stored = parsed;
     } catch (error) {
       stored = [];
@@ -396,7 +398,7 @@
     }, existing || {}, baseRecord);
     if (existingIndex === -1) stored.push(next);
     else stored[existingIndex] = next;
-    try { window.localStorage.setItem(storageKey, JSON.stringify(stored)); } catch (error) { /* storage unavailable */ }
+    try { window.BiddingDemoSession.localStorage.setItem(storageKey, JSON.stringify(stored)); } catch (error) { /* storage unavailable */ }
   }
 
   function knowledgeItems() {
@@ -473,14 +475,22 @@
     return counts;
   }
 
+  function saveKnowledgeState() {
+    deliveryState.knowledge = knowledgeItems().map(function (item) { return item.getAttribute("data-state") || "pending"; });
+    deliveryState.complete = archiveCompleted;
+    window.BiddingDemoSession.saveModel(deliveryStateKey, deliveryState);
+  }
+
   function setKnowledgeState(item, state) {
     item.setAttribute("data-state", state);
+    saveKnowledgeState();
     const counts = renderKnowledgeState();
     if (one("#deliveryArchiveConfirmModal").classList.contains("open")) renderArchiveConfirmState(counts);
   }
 
   function setAllKnowledgeState(state) {
     knowledgeItems().forEach(function (item) { item.setAttribute("data-state", state); });
+    saveKnowledgeState();
     const counts = renderKnowledgeState();
     if (one("#deliveryArchiveConfirmModal").classList.contains("open")) renderArchiveConfirmState(counts);
   }
@@ -553,6 +563,15 @@
     }
     archiveCompleted = true;
     const counts = renderKnowledgeState();
+    renderArchiveCompletion(counts);
+    saveKnowledgeState();
+    saveProject({ stage: "交付归档", stageDetail: (deliveryVersion ? deliveryVersion.number + " " : "") + "已完成正式交付，全部标书版本已归档", progress: 100, status: "archived", deadlineText: "已完成交付" });
+    upsertLedgerRecord();
+    if (window.projectPrototype) window.projectPrototype.closeLayers();
+    toast("交付归档已完成，" + bidVersions.length + " 个标书版本及台账记录已保存", "success");
+  }
+
+  function renderArchiveCompletion(counts) {
     const archiveTag = one("#autoArchiveTag");
     const archiveDescription = one("#autoArchiveDescription");
     const ledgerState = one("#ledgerArchiveState");
@@ -575,10 +594,6 @@
       returnButton.disabled = true;
       returnButton.classList.add("hidden");
     }
-    saveProject({ stage: "交付归档", stageDetail: (deliveryVersion ? deliveryVersion.number + " " : "") + "已完成正式交付，全部标书版本已归档", progress: 100, status: "archived", deadlineText: "已完成交付" });
-    upsertLedgerRecord();
-    if (window.projectPrototype) window.projectPrototype.closeLayers();
-    toast("交付归档已完成，" + bidVersions.length + " 个标书版本及台账记录已保存", "success");
   }
 
   function init() {
@@ -592,7 +607,11 @@
       });
     }
     renderDeliveryVersionState();
-    renderKnowledgeState();
+    knowledgeItems().forEach(function (item, index) {
+      if (["pending", "confirmed", "canceled"].includes(deliveryState.knowledge[index])) item.setAttribute("data-state", deliveryState.knowledge[index]);
+    });
+    const counts = renderKnowledgeState();
+    if (archiveCompleted) renderArchiveCompletion(counts);
     const returnButton = one("#returnDeliveryRevision");
     if (currentProject.status === "archived") {
       returnButton.classList.add("hidden");

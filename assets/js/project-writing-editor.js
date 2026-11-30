@@ -152,12 +152,12 @@
   }
 
   function safeStorageGet(key) {
-    try { return window.sessionStorage.getItem(key) || ""; } catch (error) { return ""; }
+    try { return window.BiddingDemoSession.sessionStorage.getItem(key) || ""; } catch (error) { return ""; }
   }
 
   function safeStorageSet(key, value) {
     try {
-      window.sessionStorage.setItem(key, value);
+      window.BiddingDemoSession.sessionStorage.setItem(key, value);
       return true;
     } catch (error) {
       return false;
@@ -165,7 +165,7 @@
   }
 
   function safeStorageRemove(key) {
-    try { window.sessionStorage.removeItem(key); } catch (error) { /* storage unavailable */ }
+    try { window.BiddingDemoSession.sessionStorage.removeItem(key); } catch (error) { /* storage unavailable */ }
   }
 
   function saveProjectPatch(patch) {
@@ -1574,7 +1574,7 @@
       for (const group of state.aiChatsByDocument.values()) {
         for (const chat of group.chats) {
           if (chat.run) completeAiRunDisplay(chat.run, true);
-          expireAiDraft("当前标书已锁定，之前的修改预览已失效。", chat);
+          expireAiDraft("当前标书已锁定，之前待确认的修改已失效。", chat);
         }
       }
       setAiPanel(false);
@@ -1606,6 +1606,7 @@
     renderBidVersionContext();
     renderBidVersionHistory();
     updateQualityReviewUI();
+    setTaskDetailsOpen(false);
     toast("投标文件已生成，可开始核对和编辑");
   }
 
@@ -1673,6 +1674,7 @@
     saveQualityState();
     setEditorQualityLocked(false);
     updateQualityReviewUI();
+    setTaskDetailsOpen(false);
   }
 
   function runQualityReview() {
@@ -2115,7 +2117,7 @@
     if (!editableAiVersion(version)) {
       error = "当前版本不可编辑。";
     } else if (state.aiChat?.run) {
-      error = "正在生成上一条预览。";
+      error = "正在整理上一条修改方案。";
     } else if (!matchesAiDraft(reference, version, pagesForVersionSnapshot(state.activeId))) {
       reference = reference.documentId === state.activeId ? rebindAiReference(reference, aiDocumentBlocks(all(".bid-page-content", pagesRoot()))) : null;
       if (!reference) error = "请重新框选要修改的正文。";
@@ -2352,6 +2354,33 @@
     return { analysis: { title: location.section.title, groups: groups } };
   }
 
+  const aiChapterIntroductionNotes = {
+    "现有系统技术栈与架构深度分析": {
+      text: "本节先梳理后端框架与中间件，再说明系统的模块划分和架构特点。",
+      change: "在小节开头新增阅读指引，明确先介绍后端框架与中间件，再说明模块划分和系统架构特点。",
+      focus: "突出技术组成、模块划分和架构特点之间的阅读顺序。",
+      overview: "补充技术栈与架构分析的阅读顺序"
+    },
+    "核心业务流程与数据流分析": {
+      text: "本节按用户角色、关键业务流程、模块交互与数据流展开，说明各环节之间的关系。",
+      change: "新增本节总体说明，明确从用户角色、关键业务流程、模块交互和数据流四个层次展开。",
+      focus: "通过导语说明各环节之间的关系，帮助用户沿角色、流程、系统和数据理解本节内容。",
+      overview: "明确业务流程导语中的角色、流程、模块交互和数据流四个层次"
+    },
+    "运维挑战与关键点识别": {
+      text: "本节归纳当前运维面临的问题，并梳理需要重点关注的环节。",
+      change: "在现有风险描述前新增问题归纳说明，明确本节围绕当前运维问题及需要重点关注的环节展开。",
+      focus: "先交代问题识别与关注环节的关系，再阅读各类风险的具体说明。",
+      overview: "补充运维问题与关注环节的归纳说明"
+    },
+    "前瞻性优化建议": {
+      text: "本节承接前面的系统和流程分析，按现有问题归纳优化建议。",
+      change: "新增承上启下的说明，明确本节的优化建议承接前文系统与流程分析，并围绕现有问题展开。",
+      focus: "突出优化建议与前文问题的对应关系，明确本节提出建议的依据。",
+      overview: "说明优化建议与前文系统、流程问题的承接关系"
+    }
+  };
+
   function createAiChapterPlan(scoped, paragraphs, instruction, paragraphTarget) {
     if (!scoped.section || !paragraphs.length) return {};
 
@@ -2359,12 +2388,7 @@
     const { focus, rewrite } = instruction;
     const wantsKnowledge = /知识库/.test(instruction.context) && !/(?:不|无需|不用|不要)(?:再)?(?:参考|引用|使用)知识库/.test(instruction.context);
     const knowledge = wantsKnowledge ? aiKnowledgeReference(paragraphs) : null;
-    const introductions = !rewrite && normalizeAiScope(section.title) === "第1章系统理解" ? {
-      "现有系统技术栈与架构深度分析": "本节先梳理后端框架与中间件，再说明系统的模块划分和架构特点。",
-      "核心业务流程与数据流分析": "本节按用户角色、关键业务流程、模块交互与数据流展开，说明各环节之间的关系。",
-      "运维挑战与关键点识别": "本节归纳当前运维面临的问题，并梳理需要重点关注的环节。",
-      "前瞻性优化建议": "本节承接前面的系统和流程分析，按现有问题归纳优化建议。"
-    } : {};
+    const introductions = !rewrite && normalizeAiScope(section.title) === "第1章系统理解" ? aiChapterIntroductionNotes : {};
     const edits = [];
     const visibleGroups = aiChapterGroups(scoped, true);
     const focusedGroup = focus && visibleGroups.find(function (group) {
@@ -2372,7 +2396,7 @@
     });
     for (const group of visibleGroups) {
       const content = group.blocks.filter(function (block) { return block.paragraph; });
-      const summary = introductions[normalizeAiScope(group.title).replace(/^[一二三四五六七八九十]+/, "")] || "";
+      const summary = introductions[normalizeAiScope(group.title).replace(/^[一二三四五六七八九十]+/, "")]?.text || "";
       const shortSummary = aiEditedText(summary, aiStyleReplacements(summary, "concise"));
       const focusNote = "本次重点整理问题描述与后续核查要点的对应关系。";
       content.forEach(function (block, index) {
@@ -2398,7 +2422,7 @@
   function createAiEditPlan(instruction, blocks, scope, previous, documentId) {
     const context = instruction.context + " " + scope;
     const otherFile = documentId === "technical" ? "商务标" : "技术标";
-    if (context.includes(otherFile)) return { otherDocument: true, message: "切换到" + otherFile + "后可生成预览。" };
+    if (context.includes(otherFile)) return { otherDocument: true, message: "切换到" + otherFile + "后可生成修改方案。" };
     let location = aiScopedBlocks(blocks, context, scope);
     if (instruction.chapter && previous?.chapter && !location.located && !location.message) {
       location = aiScopedBlocks(blocks, previous.chapter.title);
@@ -2551,7 +2575,7 @@
       return;
     }
     if (!draft?.request) {
-      expireAiDraft(afterConfirmation ? "请重新生成修改预览。" : null, chat);
+      expireAiDraft(afterConfirmation ? "请重新生成修改方案。" : null, chat);
       return;
     }
     const blocks = aiDocumentBlocks(all(".bid-page-content", pagesRoot()));
@@ -2565,12 +2589,12 @@
     }
     const plan = planAiRun(request, blocks);
     if (!plan.edits?.length) {
-      expireAiDraft(plan.message || (afterConfirmation ? "请重新生成修改预览。" : null), chat);
+      expireAiDraft(plan.message || (afterConfirmation ? "请重新生成修改方案。" : null), chat);
       return;
     }
     plan.request = aiRunRequest(request, plan.reference);
     setAiDraftStatus(draft, "已更新", "gray");
-    if (afterConfirmation) appendAiMessage("预览已更新，请核对后再次确认。", chat);
+    if (afterConfirmation) appendAiMessage("修改方案已更新，请核对修改范围和要点后再次确认。", chat);
     showAiDraft(plan, pages, version, draft.materials, null, chat);
   }
 
@@ -2619,7 +2643,7 @@
     const chat = state.aiChat;
     const draft = chat.draft;
     if (!draft) {
-      appendAiMessage("当前没有待确认的预览。");
+      appendAiMessage("当前没有待确认的修改。");
       return;
     }
     const pages = all(".bid-page-content", pagesRoot());
@@ -2755,53 +2779,145 @@
     entry.tab.postMessage({ type: "bidding-attachment-file", token: data.token, file: entry.file }, localFile || origin === "null" ? "*" : origin);
   }
 
-  function renderAiResultBlocks(blocks, textForBlock) {
-    const textByKey = new Map(blocks.map(function (block) { return [aiBlockKey(block), textForBlock(block)]; }));
-    const renderedTables = new Set();
-    const content = blocks.map(function (block) {
-      const rows = block.tableRows;
-      if (rows) {
-        if (renderedTables.has(rows)) return "";
-        renderedTables.add(rows);
-        return '<div class="bid-ai-result-table"><table><tbody>' + rows.map(function (row) {
-          return "<tr>" + row.map(function (cell) {
-            const tag = cell.header ? "th" : "td";
-            const span = (cell.cols > 1 ? ' colspan="' + cell.cols + '"' : "") +
-              (cell.rows !== 1 ? ' rowspan="' + cell.rows + '"' : "");
-            const text = cell.keys.map(function (key) { return textByKey.get(key) || ""; }).filter(Boolean).join("\n");
-            return "<" + tag + span + ">" + escapeHtml(text) + "</" + tag + ">";
-          }).join("") + "</tr>";
-        }).join("") + "</tbody></table></div>";
-      }
-      const text = textByKey.get(aiBlockKey(block));
-      if (!text.trim()) return "";
-      return block.heading ? '<strong class="bid-ai-chapter-subheading">' + escapeHtml(text) + "</strong>" :
-        "<p>" + escapeHtml(text) + "</p>";
-    }).join("");
-    return content || "<p>（已清空）</p>";
+  function aiChangeExcerpt(text, limit = 48) {
+    const value = text.replace(/\s+/g, " ").trim();
+    return "「" + (value.length > limit ? value.slice(0, limit) + "…" : value) + "」";
   }
 
-  function renderAiDraftResult(plan, chapter) {
-    const edits = new Map(plan.edits.map(function (edit) { return [aiBlockKey(edit), edit]; }));
-    const textForBlock = function (block) {
-      const edit = edits.get(aiBlockKey(block));
-      if (block.selected) return edit?.previewAfter ?? block.text.slice(block.selected.start, block.selected.end);
-      return edit?.after ?? block.text;
+  function aiChangeDetails(edits, blocks = []) {
+    const changes = new Set();
+    const focuses = new Set();
+    const overviews = new Set();
+    const wording = new Set();
+    let wordingCount = 0;
+    let hasIntroduction = false;
+    const firstParagraph = blocks.find(function (block) { return block.paragraph; });
+    edits.forEach(function (edit) {
+      edit.replacements.forEach(function (replacement) {
+        const before = edit.text.slice(replacement.start, replacement.end);
+        const after = replacement.text;
+        if (before === after) return;
+        if (!before) {
+          let added = after;
+          Object.values(aiChapterIntroductionNotes).forEach(function (note) {
+            if (replacement.start !== 0 || !firstParagraph || aiBlockKey(firstParagraph) !== aiBlockKey(edit)) return;
+            const candidate = [note.text, aiCondensedText(note.text)].find(function (text) { return added.includes(text); });
+            if (!candidate) return;
+            changes.add(note.change);
+            focuses.add(note.focus);
+            overviews.add(note.overview);
+            hasIntroduction = true;
+            added = added.replace(candidate, "");
+          });
+          const focusNote = "本次重点整理问题描述与后续核查要点的对应关系。";
+          if (added.includes(focusNote)) {
+            changes.add("补充本次整理重点的说明，将问题描述与后续核查要点的对应关系作为关注方向。");
+            focuses.add("明确问题与核查要点的关联，便于继续核对各项风险。");
+            overviews.add("补充问题描述与核查要点的对应说明");
+            added = added.replace(focusNote, "");
+          }
+          if (added.trim()) {
+            const position = replacement.start === 0 ? "段首" : replacement.start === edit.text.length ? "段末" : "正文中";
+            changes.add("在" + position + "新增说明，内容涉及" + aiChangeExcerpt(added) + "。");
+            focuses.add("补入" + aiChangeExcerpt(added, 32) + "相关说明。");
+            overviews.add("补充" + aiChangeExcerpt(added, 24) + "相关内容");
+          }
+        } else if (!after) {
+          changes.add("删去" + aiChangeExcerpt(before) + "相关文字。");
+          focuses.add("正文移除上述文字，相关表述以删减后的内容为准。");
+          overviews.add("删去" + aiChangeExcerpt(before, 24) + "相关文字");
+        } else if (before.replace(/\s+/g, "") === after.replace(/\s+/g, "")) {
+          changes.add("调整" + aiChangeExcerpt(after, 32) + "相关文字的分行与间距，文字内容保持一致。");
+          focuses.add("让段内层次更便于阅读和逐项核对。");
+          overviews.add("调整段内分行与间距");
+        } else if (aiCondensedText(before) === after || aiEditedText(before, aiStyleReplacements(before, "formal")) === after) {
+          wordingCount += 1;
+          if (wording.size < 3) wording.add("将" + aiChangeExcerpt(before, 32) + "调整为" + aiChangeExcerpt(after, 32));
+          focuses.add("采用更直接的书面表达，便于阅读具体业务说明。");
+          overviews.add("压缩或规范原有措辞，并列明具体用词变化");
+        } else {
+          const target = edit.tableRows ? "表格单元格中的" : edit.selected ? "所选内容中的" : "正文中的";
+          changes.add("将" + target + aiChangeExcerpt(before) + "改为" + aiChangeExcerpt(after) + "。");
+          focuses.add("以" + aiChangeExcerpt(after, 36) + "作为调整后的具体表述。");
+          overviews.add("将" + aiChangeExcerpt(before, 20) + "调整为" + aiChangeExcerpt(after, 20));
+        }
+      });
+    });
+    if (wordingCount) changes.add("调整 " + wordingCount + " 处措辞：" + Array.from(wording).join("；") +
+      (wordingCount > wording.size ? "；其余同类措辞同步调整。" : "。"));
+    return { changes: Array.from(changes), focuses: Array.from(focuses), overviews: Array.from(overviews), hasIntroduction: hasIntroduction };
+  }
+
+  function aiChangeContext(blocks) {
+    const topics = new Set();
+    blocks.forEach(function (block) {
+      if (!block.paragraph) return;
+      const match = block.text.match(/^([^：:\n]{2,20})[：:]/);
+      if (match) topics.add(match[1].trim());
+    });
+    return Array.from(topics).slice(0, 6).join("、");
+  }
+
+  function aiModificationSummary(plan) {
+    const edits = plan.edits.filter(function (edit) {
+      return aiEditedText(edit.text, edit.replacements) !== edit.text;
+    }).sort(function (left, right) { return left.pageIndex - right.pageIndex || left.blockIndex - right.blockIndex; });
+    const scopeBlocks = edits.length ? edits : plan.edits;
+    const first = scopeBlocks[0];
+    const commonSection = first.sections.findLast(function (section) {
+      return scopeBlocks.every(function (block) { return block.sections.some(function (item) { return item.key === section.key; }); });
+    });
+    const pageNumbers = scopeBlocks.map(function (block) { return block.pageNumber; });
+    const firstPage = Math.min(...pageNumbers);
+    const lastPage = Math.max(...pageNumbers);
+    const groups = new Map();
+    const chapter = plan.previewChapter || plan.chapter;
+    const chapterGroups = new Map();
+    chapter?.groups.forEach(function (group) {
+      group.blocks.forEach(function (block) { chapterGroups.set(aiBlockKey(block), group); });
+    });
+    edits.forEach(function (edit) {
+      const section = edit.sections.at(-1);
+      const group = chapterGroups.get(aiBlockKey(edit));
+      const key = group || section?.key || "body";
+      if (!groups.has(key)) groups.set(key, { title: group?.title || section?.title || "正文内容", blocks: group?.blocks || [], edits: [] });
+      groups.get(key).edits.push(edit);
+    });
+    const grouped = Array.from(groups.values());
+    const overviewItems = new Set();
+    const points = grouped.map(function (group) {
+      const details = aiChangeDetails(group.edits, group.blocks);
+      if (details.overviews.length) overviewItems.add(details.overviews[0]);
+      const context = details.hasIntroduction ? aiChangeContext(group.blocks) : "";
+      return { title: group.title, detail: details.changes.join(""), focus: details.focuses.join(""),
+        context: context ? "本节原有内容涉及：" + context + "。本次通过上述导语说明阅读重点。" : "" };
+    });
+    if (!edits.length) points.push({ title: "正文无需更改", detail: "本次未产生需要应用的内容变更。" });
+    const highlights = Array.from(overviewItems);
+    let overview = edits.length ? "本次拟调整 " + grouped.length + " 个小节，共涉及 " + edits.length + " 处内容。重点是：" +
+      highlights.slice(0, 4).join("；") + "。" + (highlights.length > 4 ? "其余具体调整列于下方对应章节。" : "") :
+      "本次未产生正文变更，可确认保留当前内容。";
+    return {
+      scope: [commonSection?.title || "正文内容", "第 " + firstPage + (firstPage === lastPage ? "" : "–" + lastPage) + " 页",
+        edits.length ? edits.length + " 处修改" : "正文无需更改"].join(" · "),
+      overview: overview,
+      points: points
     };
-    if (!chapter) {
-      const blocks = plan.reference?.segments || plan.previewBlocks || plan.edits;
-      return '<div class="bid-ai-result">' + renderAiResultBlocks(blocks, textForBlock) + "</div>";
-    }
-    return chapter.groups.map(function (group) {
-      const heading = group.title === chapter.title ? "" : '<strong class="bid-ai-chapter-subheading">' + escapeHtml(group.title) + "</strong>";
-      return '<section class="bid-ai-result">' + heading + renderAiResultBlocks(group.blocks, textForBlock) + "</section>";
-    }).join("");
+  }
+
+  function renderAiModificationSummary(summary) {
+    return '<div class="bid-ai-change-summary"><section><strong>概述</strong><p>' + escapeHtml(summary.overview) +
+      '</p></section><section><strong>主要修改要点</strong><ul>' + summary.points.map(function (point) {
+        return '<li><strong>' + escapeHtml(point.title) + '</strong><p class="bid-ai-change-detail">' + escapeHtml(point.detail) + '</p>' +
+          (point.context ? '<p>' + escapeHtml(point.context) + '</p>' : '') +
+          (point.focus ? '<p><span class="bid-ai-change-focus-label">调整后重点：</span>' + escapeHtml(point.focus) + '</p>' : '') + '</li>';
+      }).join("") + '</ul></section></div>';
   }
 
   function cancelAiDraft() {
     const chat = state.aiChat;
     if (!chat.draft) {
-      appendAiMessage("当前没有待确认的预览。");
+      appendAiMessage("当前没有待确认的修改。");
       return;
     }
     setAiDraftStatus(chat.draft, "已取消", "gray");
@@ -2823,7 +2939,6 @@
     all("[data-ai-current-result]", chat.messages).forEach(function (result) {
       result.open = false;
       result.removeAttribute("data-ai-current-result");
-      one(".bid-ai-draft-items", result)?.classList.add("bid-ai-history-result");
     });
   }
 
@@ -2831,22 +2946,7 @@
     const file = data[chat.documentId];
     const fileName = file.fileName || file.name;
     const message = appendAiMessage("", chat);
-    const chapter = plan.previewChapter || (!plan.previewBlocks ? plan.chapter : null);
-    const previewCount = plan.edits.length + (plan.edits.some(function (edit) { return edit.replacements.length; }) ? " 处修改" : " 处预览");
-    const scopeBlocks = plan.reference?.segments || plan.previewBlocks || plan.edits;
-    const first = scopeBlocks[0];
-    const last = scopeBlocks.at(-1);
-    const commonSection = first.sections.findLast(function (section) {
-      return last.sections.some(function (item) { return item.key === section.key; });
-    });
-    const range = [commonSection?.title, "第 " + first.pageNumber + (first.pageNumber === last.pageNumber ? "" : "–" + last.pageNumber) + " 页"].filter(Boolean).join(" · ");
-    const scope = chapter ? (chapter.path?.join(" / ") || chapter.title) + " · 第 " +
-      (chapter.firstPage === chapter.lastPage ? chapter.firstPage : chapter.firstPage + "–" + chapter.lastPage) +
-      " 页 · " + (chapter.path?.length > 1 ? previewCount : chapter.groups.length + " 节") : range;
-    const knowledge = plan.chapter?.knowledge;
-    const knowledgeNote = knowledge ? '<p class="bid-ai-draft-source">知识库参考 · ' +
-      escapeHtml([knowledge.name, knowledge.version].filter(Boolean).join(" · ")) + "</p>" : "";
-    const preview = '<div class="bid-ai-draft-items' + (recordedStatus ? ' bid-ai-history-result' : '') + '">' + renderAiDraftResult(plan, chapter) + "</div>";
+    const summary = aiModificationSummary(plan);
     const status = recordedStatus || "待确认";
     const statusTone = recordedStatus ? (status === "已保存" ? "green" : "gray") : "orange";
     message.classList.add("bid-ai-draft-message");
@@ -2854,8 +2954,8 @@
     const fileLabel = recordedStatus ? fileName : fileName + " · " + version.number;
     content.innerHTML =
       '<details class="bid-ai-draft-disclosure"' + (recordedStatus ? "" : " open data-ai-current-result") + '>' +
-      renderAiCardSummary({ title: "修改预览", fileLabel: fileLabel, status: status, tone: statusTone, scope: scope }) +
-      knowledgeNote + preview + "</details>";
+      renderAiCardSummary({ title: "修改确认", fileLabel: fileLabel, status: status, tone: statusTone, scope: "修改范围：" + summary.scope }) +
+      renderAiModificationSummary(summary) + "</details>";
     if (recordedStatus) return;
     const draft = { documentId: chat.documentId, versionId: version.id, fileName: fileName, pages: pages,
       edits: plan.edits, chapter: plan.chapter, previewChapter: plan.previewChapter, previewBlocks: plan.previewBlocks,
@@ -2873,7 +2973,7 @@
       if (chat !== state.aiChat || chat.draft !== draft || chat.run) return;
       if (draft.reference) draft.adjustingReference = true;
       const input = one("#bidAiInput");
-      input.placeholder = "继续调整当前预览，例如「再简洁一点」";
+      input.placeholder = "继续调整当前修改方案，例如「再简洁一点」";
       input.focus();
     });
     one('[data-ai-draft-action="cancel"]', message).addEventListener("click", function () {
@@ -2929,7 +3029,7 @@
     input.placeholder = draft && !chat.run ? "可回复「确认修改」，也可继续描述调整要求" : "描述你希望如何修改当前标书";
     const hint = chat.run
       ? (hasContent ? "Enter 发送补充要求 · Esc 停止" : "思考中，可继续输入并发送补充要求")
-      : (draft ? "当前预览待确认 · Enter 发送" : "Enter 发送 · 支持粘贴图片和附件");
+      : (draft ? "当前修改待确认 · Enter 发送" : "Enter 发送 · 支持粘贴图片和附件");
     one("#bidAiInputHint").textContent = chat.attachments.length
       ? "已添加 " + chat.attachments.length + " 个附件 · " + hint : hint;
   }
@@ -3038,7 +3138,7 @@
   const aiRunSteps = [
     ["理解修改要求", "梳理要调整的内容和范围", 1600],
     ["定位相关正文", "确定本次修改范围", 1800],
-    ["生成修改预览", "整理草稿供确认", 2400]
+    ["整理修改方案", "汇总修改范围、概述和要点供确认", 2400]
   ];
 
   function appendAiThinking() {
@@ -3712,7 +3812,7 @@
         stopAiRun();
         appendAiMessage("已停止生成。");
       } else {
-        appendAiMessage("预览生成后，请再确认修改。");
+        appendAiMessage("修改方案生成后，请核对要点再确认修改。");
       }
       return;
     }
@@ -4332,11 +4432,6 @@
         setFindOpen(true);
       }
       if (event.key === "Escape" && !one("#bidEditorFind").classList.contains("hidden")) setFindOpen(false);
-    });
-    window.addEventListener("beforeunload", function (event) {
-      if (!state.dirty) return;
-      event.preventDefault();
-      event.returnValue = "";
     });
   }
 

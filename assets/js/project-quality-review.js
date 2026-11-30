@@ -41,7 +41,7 @@
 
   function safeStorageGet(key) {
     try {
-      return window.sessionStorage.getItem(key) || "";
+      return window.BiddingDemoSession.sessionStorage.getItem(key) || "";
     } catch (error) {
       return "";
     }
@@ -49,7 +49,7 @@
 
   function safeStorageSet(key, value) {
     try {
-      window.sessionStorage.setItem(key, value);
+      window.BiddingDemoSession.sessionStorage.setItem(key, value);
       return true;
     } catch (error) {
       return false;

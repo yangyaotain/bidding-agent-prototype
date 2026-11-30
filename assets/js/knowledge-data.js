@@ -1266,7 +1266,7 @@
     });
   });
 
-  window.KnowledgePrototypeData = {
+  window.KnowledgePrototypeData = window.BiddingDemoSession.bindModel("knowledge:v1", {
     categories: categories,
     categoryGroups: categoryGroups,
     assets: assets,
@@ -1280,5 +1280,20 @@
     chartRecords: chartRecords,
     historyRecords: historyRecords,
     certificates: certificates
+  });
+  window.KnowledgePrototypeData.save = function () {
+    window.BiddingDemoSession.saveModel("knowledge:v1", window.KnowledgePrototypeData);
   };
+  window.KnowledgePrototypeData.addPerson = function (name, department, position) {
+    const data = window.KnowledgePrototypeData;
+    const id = "KB-PEO-NEW-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+    const person = { id: id, name: name, category: "people", categoryLabel: "人员档案", type: position, summary: department + " · " + position,
+      materialSummary: "待补充相关资料", lifecycleState: "active", parseStatus: "stored", tags: [], references: 0, updatedAt: new Date().toISOString().slice(0, 10), owner: "人力资源部", file: "" };
+    data.peopleRecords.unshift(person);
+    data.peopleProfiles.unshift({ id: id, name: name, department: department, position: position, bidRole: position, education: "待补充", years: 0,
+      phone: "待补充", email: "待补充", coreAbilities: [], certificates: [], experiences: [], materials: [], referencesList: [] });
+    data.categories.forEach(function (category) { if (category.key === "people" || category.key === "all") category.count += 1; });
+    return person;
+  };
+  document.addEventListener("knowledge-record-changed", window.KnowledgePrototypeData.save);
 })();
