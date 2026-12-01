@@ -1118,6 +1118,7 @@
       if (!String(owner || "").trim()) throw new Error("请选择项目负责人。");
       if (!Array.isArray(files) || files.filter(function (file) { return file.main; }).length !== 1 || !files.some(function (file) { return file.main && /\.(pdf|doc|docx)$/i.test(file.name); })) throw new Error("请选择一份 PDF / Word 主招标文件，公告不能代替主招标文件。");
       const project = { id: "BID-OP-" + id, name: item.name, purchaser: item.purchaser, owner: owner, deadline: item.deadline, deadlineText: "已确认投标，待解析招标文件", budget: item.amount == null ? "待解析" : item.amount + " 万元", stage: "解析中", stageDetail: "招标机会转入 · 等待解析", progress: 0, status: "parsing", opportunityId: item.id, opportunityScore: assessment(item).result.score, opportunityRevision: item.revision, tenderNumber: item.number, package: item.package, files: copy(files), fileName: files.find(function (file) { return file.main; }).name, sourceSummary: item.summary, qualification: item.qualification, region: item.region, createdAt: stamp() };
+      if (window.BiddingProjectStore && window.BiddingProjectStore.getArchived(project.id)) project.id += "-" + Date.now().toString(36).toUpperCase();
       project.sourceType = "opportunity"; project.workspaceProfile = true; project.progress = 12; project.stageDetail = "AI 正在解析招标文件";
       project.files.forEach(function (file) { file.version = Number(file.version || 1); });
       if (window.BiddingProjectStore) project.sourceOpportunity = window.BiddingProjectStore.sourceSnapshot(item);

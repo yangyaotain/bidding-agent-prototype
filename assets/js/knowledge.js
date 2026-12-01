@@ -181,7 +181,7 @@
   }
 
   function mainMatches(item) {
-    const query = (document.getElementById("knowledgeSearch").value || "").trim().toLowerCase();
+    const query = window.BiddingQuery.value("knowledgeSearch").trim().toLowerCase();
     const category = document.getElementById("knowledgeCategoryFilter").value;
     const searchable = [item.name, item.id, item.categoryLabel, item.type, item.summary, (item.tags || []).join(" ")].join(" ").toLowerCase();
     return !item.deleted && stateMatches(item, activeTab) &&
@@ -207,7 +207,7 @@
   }
 
   function catalogMatches(item) {
-    const query = (document.getElementById("catalogSearch").value || "").trim().toLowerCase();
+    const query = window.BiddingQuery.value("catalogSearch").trim().toLowerCase();
     const type = document.getElementById("catalogTypeFilter").value;
     const searchable = [item.name, item.id, item.type, item.summary, item.description, (item.tags || []).join(" ")].join(" ").toLowerCase();
     return !item.deleted && stateMatches(item, activeTab) &&
@@ -252,7 +252,7 @@
   }
 
   function peopleMatches(item) {
-    const query = (document.getElementById("peopleSearch").value || "").trim().toLowerCase();
+    const query = window.BiddingQuery.value("peopleSearch").trim().toLowerCase();
     const role = document.getElementById("peopleRoleFilter").value;
     const profile = profileMap[item.id] || {};
     const searchable = [item.name, item.id, item.type, profile.department, profile.position, (item.tags || []).join(" ")].join(" ").toLowerCase();
@@ -304,6 +304,7 @@
   }
 
   function setActiveTab(value) {
+    window.BiddingQuery.apply(isPeoplePage ? "peopleSearch" : isCatalogPage ? "catalogSearch" : "knowledgeSearch");
     activeTab = value;
     if (!isPeoplePage && !isCatalogPage) mainPage = 1;
     document.querySelectorAll("[data-knowledge-tab]").forEach(function (button) {
@@ -375,10 +376,7 @@
   function initMainPage() {
     const initialCategory = new URLSearchParams(window.location.search).get("category") || "all";
     document.getElementById("knowledgeCategoryFilter").value = initialCategory;
-    ["knowledgeSearch", "knowledgeCategoryFilter"].forEach(function (id) {
-      const node = document.getElementById(id);
-      node.addEventListener(id === "knowledgeSearch" ? "input" : "change", function () { mainPage = 1; renderMainRecords(); });
-    });
+    window.BiddingQuery.bind("knowledgeSearch", ["knowledgeCategoryFilter"], function () { mainPage = 1; renderMainRecords(); }, "resetKnowledgeFilters");
     document.getElementById("resetKnowledgeFilters").addEventListener("click", function () {
       document.getElementById("knowledgeSearch").value = "";
       document.getElementById("knowledgeCategoryFilter").value = "all";
@@ -397,10 +395,7 @@
   }
 
   function initCatalogPage() {
-    ["catalogSearch", "catalogTypeFilter"].forEach(function (id) {
-      const node = document.getElementById(id);
-      node.addEventListener(id === "catalogSearch" ? "input" : "change", renderCatalogRecords);
-    });
+    window.BiddingQuery.bind("catalogSearch", ["catalogTypeFilter"], renderCatalogRecords, "resetCatalogFilters");
     document.getElementById("resetCatalogFilters").addEventListener("click", function () {
       document.getElementById("catalogSearch").value = "";
       document.getElementById("catalogTypeFilter").value = "all";
@@ -413,10 +408,7 @@
   }
 
   function initPeoplePage() {
-    ["peopleSearch", "peopleRoleFilter"].forEach(function (id) {
-      const node = document.getElementById(id);
-      node.addEventListener(id === "peopleSearch" ? "input" : "change", renderPeopleRecords);
-    });
+    window.BiddingQuery.bind("peopleSearch", ["peopleRoleFilter"], renderPeopleRecords, "resetPeopleFilters");
     document.getElementById("resetPeopleFilters").addEventListener("click", function () {
       document.getElementById("peopleSearch").value = "";
       document.getElementById("peopleRoleFilter").value = "all";

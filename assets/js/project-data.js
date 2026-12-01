@@ -103,6 +103,10 @@
     return (opportunities().projects || []).filter(function (project) { return project.opportunityId; }).concat(ordinary).map(normalize);
   }
   function get(id) { return all().find(function (project) { return project.id === id; }) || null; }
+  function getArchived(id) {
+    const registry = read(registryKey, { archivedProjects: [] });
+    return (registry.archivedProjects || []).find(function (project) { return project.id === id; }) || null;
+  }
   function sync() { window.BiddingProjectData.projects = all(); }
   function save(id, patch) {
     const current = get(id);
@@ -151,11 +155,17 @@
   }
   function remove(id) {
     const project = get(id); if (!project) return;
+    if (project.status !== "archived") throw new Error("请先完成正式交付归档，再删除项目工作区。");
+    // Keep formal assets independent of the editable workspace and opportunity link.
+    const retained = read(registryKey, { projects: [], deleted: [] });
+    retained.archivedProjects = (retained.archivedProjects || []).filter(function (entry) { return entry.id !== id; }).concat(copy(project));
+    write(registryKey, retained);
+    if (window.BiddingLedgerData) write("biddingLedgerRecords", window.BiddingLedgerData.all());
     if (project.opportunityId) {
       const mutate = function (state) {
         state.projects = state.projects.filter(function (entry) { return entry.id !== id; });
         const item = state.opportunities.find(function (entry) { return entry.id === project.opportunityId; });
-        if (item) { item.projectId = ""; item.review = "approved"; item.recheck = Boolean(item.recheck || item.approvedRevision !== item.revision); item.history.unshift({ action: "移除关联项目", note: "归档项目已删除，原投标决定和初评记录保留。", user: project.owner, at: new Date().toISOString() }); }
+        if (item) { item.projectId = ""; item.review = "approved"; item.recheck = Boolean(item.recheck || item.approvedRevision !== item.revision); item.history.unshift({ action: "移除关联项目", note: "归档项目工作区已删除，正式归档成果、原投标决定和初评记录保留。", user: (window.AppCurrentUser || {}).name || project.owner, at: new Date().toISOString() }); }
       };
       if (window.OpportunityStore) window.OpportunityStore.change(mutate);
       else { const state = opportunities(); mutate(state); write(opportunityKey, state); }
@@ -164,7 +174,7 @@
       registry.projects = registry.projects.filter(function (entry) { return entry.id !== id; });
       registry.deleted = (registry.deleted || []).concat(id); write(registryKey, registry);
     }
-    clearSession([id]); sync();
+    sync();
   }
   function entry(project) {
     const stage = String(project.stage || "");
@@ -189,7 +199,7 @@
     const current = entry(project).replace("project-", "").replace(".html", "");
     return order.indexOf(section) <= order.indexOf(current);
   }
-  window.BiddingProjectStore = { all: all, get: get, save: save, create: create, remove: remove, files: files, sourceSnapshot: sourceSnapshot, clearSession: clearSession, sync: sync, entry: entry, allowed: allowed, deadlineState: deadlineState, isUrgent: isUrgent };
+  window.BiddingProjectStore = { all: all, get: get, getArchived: getArchived, save: save, create: create, remove: remove, files: files, sourceSnapshot: sourceSnapshot, clearSession: clearSession, sync: sync, entry: entry, allowed: allowed, deadlineState: deadlineState, isUrgent: isUrgent };
 
   // Migrate the previous single-project cache once; opportunity records stay authoritative.
   try {

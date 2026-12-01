@@ -17,16 +17,16 @@
   const versionApi = window.BiddingBidVersions || null;
   let bidVersions = versionApi ? versionApi.load(currentProject) : [];
   let activeArchiveVersionId = "";
-  const issueIds = ["Q-T-001", "Q-T-002", "Q-B-001", "Q-B-002", "Q-B-003"];
+  let confirmVersionId = "";
+  let returnVersionId = "";
   const deliveryStateKey = "delivery:v1:" + currentProject.id;
   const deliveryState = window.BiddingDemoSession.bindModel(deliveryStateKey, { knowledge: [], complete: false });
-  let archiveCompleted = Boolean(deliveryState.complete);
+  let archiveCompleted = Boolean(currentProject.status === "archived" || deliveryState.complete);
 
   function selectedDeliveryVersion() {
     if (!versionApi) return null;
-    return bidVersions.find(function (version) { return version.isDeliveryVersion; }) ||
-      bidVersions.find(function (version) { return version.review && version.review.status === "approved"; }) ||
-      versionApi.latest(bidVersions);
+    return bidVersions.slice().reverse().find(function (version) { return version.isDeliveryVersion && version.review.status === "approved"; }) ||
+      bidVersions.slice().reverse().find(function (version) { return version.review && version.review.status === "approved"; }) || null;
   }
 
   function selectedArchiveVersion() {
@@ -41,40 +41,6 @@
     return next;
   }
 
-  function safeStorageGet(key) {
-    try { return window.BiddingDemoSession.sessionStorage.getItem(key) || ""; } catch (error) { return ""; }
-  }
-
-  function safeStorageSet(key, value) {
-    try {
-      window.BiddingDemoSession.sessionStorage.setItem(key, value);
-      return true;
-    } catch (error) {
-      return false;
-    }
-  }
-
-  function markSmartCheckForRecheck() {
-    const smartCheckStorageKey = "biddingQualityReview:v2:" + (currentProject.id || "BID-202601-001");
-    let smartCheck = null;
-    const stored = safeStorageGet(smartCheckStorageKey);
-    if (stored) {
-      try { smartCheck = JSON.parse(stored); } catch (error) { smartCheck = null; }
-    }
-    if (!smartCheck || typeof smartCheck !== "object") {
-      smartCheck = { status: "result", batch: 2, score: 98, startedAt: 0, reviewWillComplete: false, issues: {} };
-    }
-    smartCheck.status = "result";
-    smartCheck.score = 98;
-    smartCheck.startedAt = 0;
-    smartCheck.reviewWillComplete = false;
-    smartCheck.issues = smartCheck.issues || {};
-    issueIds.forEach(function (issueId) {
-      if (smartCheck.issues[issueId] !== "ignored") smartCheck.issues[issueId] = "done";
-    });
-    safeStorageSet(smartCheckStorageKey, JSON.stringify(smartCheck));
-  }
-
   function returnDeliveryForRevision() {
     const reason = (one("#deliveryReturnReason").value || "").trim();
     if (!reason) {
@@ -82,40 +48,18 @@
       one("#deliveryReturnReason").focus();
       return;
     }
-    const manualReviewStorageKey = "biddingManualQualityReview:v1:" + (currentProject.id || "BID-202601-001");
-    let manualReview = {};
-    const stored = safeStorageGet(manualReviewStorageKey);
-    if (stored) {
-      try { manualReview = JSON.parse(stored) || {}; } catch (error) { manualReview = {}; }
-    }
-    manualReview.status = "returned";
-    manualReview.returnReason = reason;
-    manualReview.returnedAt = Date.now();
-    manualReview.returnedBy = currentProject.owner || "李明远";
-    manualReview.returnSource = "delivery";
-    safeStorageSet(manualReviewStorageKey, JSON.stringify(manualReview));
-    if (versionApi) {
-      const deliveryVersion = versionApi.find(bidVersions, manualReview.versionId || manualReview.version) || selectedDeliveryVersion();
-      if (deliveryVersion) {
-        versionApi.update(currentProject, deliveryVersion.id, {
-          review: Object.assign({}, deliveryVersion.review || {}, {
-            status: "returned",
-            returnedAt: manualReview.returnedAt,
-            returnedBy: manualReview.returnedBy,
-            returnReason: reason
-          }),
-          isDeliveryVersion: false
-        });
-        bidVersions = versionApi.load(currentProject);
-      }
-    }
-    markSmartCheckForRecheck();
-    const next = saveProject({
-      stage: "标书编制",
-      stageDetail: "交付归档退回，待修改并重新智能检查",
-      progress: 88,
-      status: currentProject.status === "archived" ? "archived" : "ongoing"
-    });
+    bidVersions = versionApi.load(currentProject);
+    const latestProject = window.BiddingProjectStore.get(currentProject.id);
+    const version = selectedDeliveryVersion();
+    if (!latestProject || latestProject.stage !== "交付归档" || !version || version.id !== returnVersionId || versionApi.forkReason(currentProject)) { toast("交付状态已变化，请返回项目查看最新版本", "warning"); return; }
+    const documents = currentProject.workspaceProfile ? window.ProjectWorkspaceData.documents(currentProject) : window.BidDocumentFlowData;
+    versionApi.ensureSnapshots(currentProject, documents);
+    if (archiveCompleted) upsertLedgerRecord(true);
+    const snapshots = {};
+    ["technical", "business"].forEach(function (id) { snapshots[id] = versionApi.loadSnapshot(currentProject, version.id, id) || documents[id].pages.map(function (page) { return page.html; }); });
+    const result = versionApi.startRevision(currentProject, version.id, reason, "delivery", snapshots);
+    if (!result.saved) { toast("退回版本创建失败，请重试", "warning"); return; }
+    const next = window.BiddingProjectStore.get(currentProject.id);
     if (window.projectPrototype) window.projectPrototype.closeLayers();
     toast("已从交付归档退回标书编制");
     window.setTimeout(function () {
@@ -204,13 +148,15 @@
       name: name,
       size: sizeMatch ? sizeMatch[0] : "—",
       sourceUrl: archiveDownloadHref(name),
-      context: "交付归档文件"
+      context: "交付归档文件",
+      projectId: currentProject.id,
+      versionId: item.dataset.versionId || (selectedArchiveVersion() || {}).id
     });
   }
 
   function downloadArchiveFile(item, button) {
     const name = one("strong", item).textContent.trim();
-    if (currentProject.workspaceProfile) {
+    if (currentProject.workspaceProfile || item.dataset.versionId && versionApi.loadSnapshot(currentProject, item.dataset.versionId, /技术标/.test(name) ? "technical" : "business")) {
       const version = versionApi.find(bidVersions, item.dataset.versionId) || selectedArchiveVersion();
       if (!/技术标|商务标/.test(name)) { openArchiveFilePreview(item); return; }
       window.BiddingProjectExport.download(window.BiddingProjectExport.file(currentProject, version, name.includes("技术标") ? "technical" : "business", "docx"), name, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
@@ -310,8 +256,9 @@
       };
     });
     const versionFiles = versionApi ? bidVersions.reduce(function (files, version) {
-      const category = version.isDeliveryVersion ? "正式交付" : "历史版本";
-      const tone = version.isDeliveryVersion ? "green" : "gray";
+      const formal = (selectedDeliveryVersion() || {}).id === version.id;
+      const category = formal ? "正式交付" : "历史版本";
+      const tone = formal ? "green" : "gray";
       ["技术标", "商务标"].forEach(function (documentName) {
         files.push({
           name: documentName + "_" + version.number + ".docx",
@@ -340,7 +287,7 @@
     });
   }
 
-  function upsertLedgerRecord() {
+  function upsertLedgerRecord(retainExisting) {
     const storageKey = "biddingLedgerRecords";
     let stored = [];
     try {
@@ -360,8 +307,8 @@
       purchaser: currentProject.purchaser || "某港口集团有限公司",
       bidDate: bidDate,
       bidDateText: bidDateText,
-      archiveDate: currentProject.workspaceProfile ? new Date().toLocaleDateString("sv-SE") : bidDate,
-      archiveTime: currentProject.workspaceProfile ? new Date().toLocaleString("sv-SE").slice(0,16) : bidDate + " 10:12",
+      archiveDate: new Date().toLocaleDateString("sv-SE"),
+      archiveTime: new Date().toLocaleString("sv-SE").slice(0,16),
       archiveVersion: "正式交付 " + (deliveryVersion ? deliveryVersion.number : "V1.0"),
       deliveryVersionId: deliveryVersion ? deliveryVersion.id : "",
       archiveVersions: bidVersions.map(function (version) {
@@ -373,16 +320,25 @@
           note: version.note,
           check: version.check,
           review: version.review,
-          isDeliveryVersion: Boolean(version.isDeliveryVersion),
+          reviewHistory: versionApi.reviewHistory(version),
+          isDeliveryVersion: Boolean(deliveryVersion && deliveryVersion.id === version.id),
           archiveStatus: version.archiveStatus
         };
       }),
-      archiveOperator: currentProject.owner || "李明远",
+      archiveOperator: versionApi.operator(),
       bidAmount: currentProject.workspaceProfile ? "" : currentProject.id === "BID-202601-001" ? 59.76 : numericAmount(currentProject.budget),
       owner: currentProject.owner || "李明远",
       archiveFiles: archiveFilesFromPage(),
       knowledgeItems: knowledgeItemsForLedger()
     };
+    const previous = existing || (window.BiddingLedgerData && window.BiddingLedgerData.all().find(function (r) { return r.id === currentProject.id; })) || {};
+    if (previous.bidAmount !== undefined) baseRecord.bidAmount = previous.bidAmount;
+    if (retainExisting && previous.archiveDate) { baseRecord.archiveDate = previous.archiveDate; baseRecord.archiveTime = previous.archiveTime; baseRecord.archiveOperator = previous.archiveOperator; }
+    if (retainExisting && previous.knowledgeItems) baseRecord.knowledgeItems = previous.knowledgeItems;
+    const batches = Array.isArray(previous.archiveBatches) ? previous.archiveBatches.slice() : [];
+    if (!batches.length && previous.archiveVersion && !retainExisting) batches.push({ id: currentProject.id + "-ARCH-BASE", at: previous.archiveTime, operator: previous.archiveOperator, deliveryVersionId: previous.deliveryVersionId, archiveVersion: previous.archiveVersion, archiveVersions: previous.archiveVersions, archiveFiles: previous.archiveFiles, knowledgeItems: previous.knowledgeItems, project: Object.assign({}, currentProject) });
+    const batchId = currentProject.id + "-ARCH-" + (deliveryVersion ? deliveryVersion.id : "BASE");
+    if (!batches.some(function (batch) { return batch.id === batchId || batch.deliveryVersionId === baseRecord.deliveryVersionId && batch.deliveryVersionId; })) batches.push(Object.assign({}, baseRecord, { id: batchId, at: baseRecord.archiveTime, operator: baseRecord.archiveOperator, project: Object.assign({}, currentProject) }));
     const next = Object.assign({
       result: "pending",
       resultDate: "",
@@ -395,7 +351,7 @@
       source: "",
       remark: "已完成正式文件交付，等待采购结果公告。",
       resultFiles: []
-    }, existing || {}, baseRecord);
+    }, previous, baseRecord, { archiveBatches: batches });
     if (existingIndex === -1) stored.push(next);
     else stored[existingIndex] = next;
     try { window.BiddingDemoSession.localStorage.setItem(storageKey, JSON.stringify(stored)); } catch (error) { /* storage unavailable */ }
@@ -403,6 +359,25 @@
 
   function knowledgeItems() {
     return all("[data-knowledge-item]");
+  }
+
+  function depositKnowledge(version) {
+    const data = window.KnowledgePrototypeData;
+    if (!data || !version) return;
+    const collection = data.historyRecords;
+    knowledgeItemsForLedger().forEach(function (item) {
+      const documentId = /技术|方案|核心章节/.test(item.name) ? "technical" : /商务标/.test(item.name) ? "business" : "";
+      const content = JSON.stringify({ name: item.name, description: item.description, pages: documentId ? versionApi.loadSnapshot(currentProject, version.id, documentId) : null });
+      let hash = 2166136261;
+      for (let i = 0; i < content.length; i += 1) hash = Math.imul(hash ^ content.charCodeAt(i), 16777619);
+      const contentKey = currentProject.id + ":" + (hash >>> 0).toString(16);
+      if (collection.some(function (record) { return record.archiveContentKey === contentKey; })) return;
+      collection.unshift({ id: "KB-ARCH-" + currentProject.id + "-" + (hash >>> 0).toString(16), name: item.name, category: "history", categoryLabel: "历史标书", type: "交付归档资料", summary: item.description,
+        description: item.description, scope: "已确认复用范围", lifecycleState: "active", parseStatus: "stored", statusKey: "complete", validityLabel: "文件完整", validityTone: "green", version: version.number,
+        file: item.name, owner: versionApi.operator(), updatedAt: new Date().toLocaleDateString("sv-SE"), references: 0, tags: ["交付归档"], archiveContentKey: contentKey, sourceProjectId: currentProject.id, sourceVersionId: version.id,
+        permissions: "按已确认范围引用，报价及关键承诺需重新确认" });
+    });
+    data.save();
   }
 
   function knowledgeCounts() {
@@ -544,13 +519,22 @@
   }
 
   function openArchiveConfirm() {
+    if (archiveCompleted) return;
     const counts = renderKnowledgeState();
     renderDeliveryVersionState();
+    confirmVersionId = (selectedDeliveryVersion() || {}).id || "";
     renderArchiveConfirmState(counts);
     if (window.projectPrototype) window.projectPrototype.openLayer("deliveryArchiveConfirmModal");
   }
 
   function completeDeliveryArchive() {
+    if (archiveCompleted) return;
+    bidVersions = versionApi.load(currentProject);
+    const latestProject = window.BiddingProjectStore.get(currentProject.id);
+    const candidate = selectedDeliveryVersion();
+    if (!latestProject || latestProject.stage !== "交付归档" || !candidate || candidate.id !== confirmVersionId || candidate.review.status !== "approved" || candidate.check.status !== "passed" || candidate.archiveStatus === "archived") {
+      toast("请先完成本次版本的智能检查和人工质量审核", "warning"); return;
+    }
     const beforeArchive = knowledgeCounts();
     if (beforeArchive.pending) {
       renderArchiveConfirmState(beforeArchive);
@@ -558,6 +542,7 @@
     }
     const deliveryVersion = selectedDeliveryVersion();
     if (versionApi && deliveryVersion) {
+      versionApi.ensureSnapshots(currentProject, currentProject.workspaceProfile ? window.ProjectWorkspaceData.documents(currentProject) : window.BidDocumentFlowData);
       bidVersions = versionApi.archiveAll(currentProject, deliveryVersion.id);
       renderDeliveryVersionState();
     }
@@ -567,6 +552,7 @@
     saveKnowledgeState();
     saveProject({ stage: "交付归档", stageDetail: (deliveryVersion ? deliveryVersion.number + " " : "") + "已完成正式交付，全部标书版本已归档", progress: 100, status: "archived", deadlineText: "已完成交付" });
     upsertLedgerRecord();
+    depositKnowledge(deliveryVersion);
     if (window.projectPrototype) window.projectPrototype.closeLayers();
     toast("交付归档已完成，" + bidVersions.length + " 个标书版本及台账记录已保存", "success");
   }
@@ -591,14 +577,14 @@
     }
     const returnButton = one("#returnDeliveryRevision");
     if (returnButton) {
-      returnButton.disabled = true;
-      returnButton.classList.add("hidden");
+      returnButton.disabled = false;
+      returnButton.classList.remove("hidden");
     }
   }
 
   function init() {
     if (!one("#confirmDeliveryArchive")) return;
-    if (currentProject.workspaceProfile) {
+    {
       ["downloadWordPackage", "downloadPdfPackage"].forEach(function (id) {
         const link = one("#" + id); link.removeAttribute("href"); link.removeAttribute("download");
         link.setAttribute("role", "button"); link.setAttribute("tabindex", "0");
@@ -613,10 +599,9 @@
     const counts = renderKnowledgeState();
     if (archiveCompleted) renderArchiveCompletion(counts);
     const returnButton = one("#returnDeliveryRevision");
-    if (currentProject.status === "archived") {
-      returnButton.classList.add("hidden");
-    } else {
+    {
       returnButton.addEventListener("click", function () {
+        returnVersionId = (selectedDeliveryVersion() || {}).id || "";
         one("#deliveryReturnReason").value = "";
         if (window.projectPrototype) window.projectPrototype.openLayer("deliveryReturnRevisionModal");
         window.setTimeout(function () { one("#deliveryReturnReason").focus(); }, 80);

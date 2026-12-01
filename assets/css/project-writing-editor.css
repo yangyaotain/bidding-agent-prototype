@@ -1578,3 +1578,5 @@ body.bid-ai-resizing * { cursor: col-resize !important; user-select: none !impor
 .quality-all-passed strong {
   font-size: var(--font-size-control);
 }
+
+p.bid-version-history-meta { white-space: normal; overflow-wrap: anywhere; line-height: 1.6; }

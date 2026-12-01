@@ -16,8 +16,6 @@
   let bidVersions = versionApi ? versionApi.load(project) : [];
   const documentStoragePrefix = "biddingWordFlow:v1:" + projectId + ":";
   const manualReviewStorageKey = "biddingManualQualityReview:v1:" + projectId;
-  const smartCheckStorageKey = "biddingQualityReview:v2:" + projectId;
-  const issueIds = ["Q-T-001", "Q-T-002", "Q-B-001", "Q-B-002", "Q-B-003"];
   const state = {
     activeId: "technical",
     activePage: 1,
@@ -227,24 +225,14 @@
     }
   }
 
-  function markSmartCheckForRecheck() {
-    let smartCheck = null;
-    const stored = safeStorageGet(smartCheckStorageKey);
-    if (stored) {
-      try { smartCheck = JSON.parse(stored); } catch (error) { smartCheck = null; }
+  function reviewIsCurrent() {
+    const current = versionApi && versionApi.find(versionApi.load(project), state.review.versionId);
+    const latestProject = window.BiddingProjectStore.get(projectId);
+    if (!current || current.review.status !== "pending" || !latestProject || latestProject.stage !== "质量审核") {
+      if (window.showToast) window.showToast("当前送审状态已变化，请返回项目查看最新版本", "warning");
+      return false;
     }
-    if (!smartCheck || typeof smartCheck !== "object") {
-      smartCheck = { status: "result", batch: 2, score: 98, startedAt: 0, reviewWillComplete: false, issues: {} };
-    }
-    smartCheck.status = "result";
-    smartCheck.score = 98;
-    smartCheck.startedAt = 0;
-    smartCheck.reviewWillComplete = false;
-    smartCheck.issues = smartCheck.issues || {};
-    issueIds.forEach(function (issueId) {
-      if (smartCheck.issues[issueId] !== "ignored") smartCheck.issues[issueId] = "done";
-    });
-    safeStorageSet(smartCheckStorageKey, JSON.stringify(smartCheck));
+    return true;
   }
 
   function returnForRevision() {
@@ -254,33 +242,12 @@
       one("#returnRevisionReason").focus();
       return;
     }
-    state.review.status = "returned";
-    state.review.returnReason = reason;
-    state.review.returnedAt = Date.now();
-    state.review.returnedBy = project.owner || "李明远";
-    state.review.returnSource = "quality";
-    saveReviewState();
-    if (versionApi && state.review.versionId) {
-      const version = versionApi.find(bidVersions, state.review.versionId);
-      if (version) {
-        versionApi.update(project, version.id, {
-          review: Object.assign({}, version.review || {}, {
-            status: "returned",
-            returnedAt: state.review.returnedAt,
-            returnedBy: state.review.returnedBy,
-            returnReason: reason
-          })
-        });
-        bidVersions = versionApi.load(project);
-      }
-    }
-    markSmartCheckForRecheck();
-    const next = saveProjectPatch({
-      stage: "标书编制",
-      stageDetail: "人工审核退回，待修改并重新智能检查",
-      progress: 88,
-      status: project.status === "archived" ? "archived" : "ongoing"
-    });
+    if (!reviewIsCurrent()) return;
+    const snapshots = {};
+    ["technical", "business"].forEach(function (id) { snapshots[id] = versionApi.loadSnapshot(project, state.review.versionId, id) || data[id].pages.map(function (page) { return page.html; }); });
+    const result = versionApi.startRevision(project, state.review.versionId, reason, "quality", snapshots);
+    if (!result.saved) { if (window.showToast) window.showToast("退回版本创建失败，请重试", "warning"); return; }
+    const next = window.BiddingProjectStore.get(projectId);
     if (window.projectPrototype) window.projectPrototype.closeLayers();
     if (window.showToast) window.showToast("已退回标书编制");
     window.setTimeout(function () {
@@ -289,19 +256,18 @@
   }
 
   function approveReview() {
+    if (!reviewIsCurrent()) return;
     state.review.status = "approved";
     state.review.approvedAt = Date.now();
-    state.review.approvedBy = project.owner || "李明远";
+    state.review.approvedBy = versionApi.operator();
     saveReviewState();
     if (versionApi && state.review.versionId) {
       const version = versionApi.find(bidVersions, state.review.versionId);
       if (version) {
-        versionApi.update(project, version.id, {
-          review: Object.assign({}, version.review || {}, {
+        versionApi.recordReview(project, version.id, "审核通过", {
             status: "approved",
             approvedAt: state.review.approvedAt,
             approvedBy: state.review.approvedBy
-          })
         });
         versionApi.setDeliveryVersion(project, version.id);
         bidVersions = versionApi.load(project);
@@ -311,7 +277,7 @@
       stage: "交付归档",
       stageDetail: state.review.version + " 人工质量审核通过，待交付确认",
       progress: 96,
-      status: project.status === "archived" ? "archived" : "ongoing"
+      status: "ongoing"
     });
     if (window.projectPrototype) window.projectPrototype.closeLayers();
     if (window.showToast) window.showToast("人工质量审核已通过，正在进入交付归档");

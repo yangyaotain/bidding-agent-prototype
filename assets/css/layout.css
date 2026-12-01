@@ -880,3 +880,4 @@ body.account-layer-open {
 .account-layer-head h3 {
   font-size: var(--font-size-modal-title);
 }
+:root .query-select-search { width: 160px; min-width: 120px; }

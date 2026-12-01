@@ -238,10 +238,12 @@
   function parsedSubrecordFields(type, fileName, item) {
     const baseName = (fileName || "人员资料").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
     if (type === "certificate") {
+      const longterm = item && (item.validityMode === "longterm" || !item.endDate && item.validityMode !== "fixed");
       return field("证书名称", "subrecordName", item ? item.name : /信息系统/.test(baseName) ? "信息系统项目管理师" : baseName, true) +
         field("证书类型", "subrecordType", item ? item.type : "专业资格证书", false) + field("证书编号", "subrecordNumber", item ? item.number : "CERT-2026-0715", false) +
         field("发证机构", "subrecordIssuer", item ? item.issuer : "AI 已从证书原文识别", true) + field("取得日期", "subrecordStart", item ? item.issueDate : "2024-06-18", false, "date") +
-        field("到期日期", "subrecordEnd", item ? item.endDate : "2027-06-18", false, "date", false);
+        '<div class="knowledge-form-field"><label for="subrecordValidityMode">有效期类型 <em>*</em></label><select class="knowledge-control" id="subrecordValidityMode"><option value="fixed"' + (!longterm ? " selected" : "") + '>固定有效期</option><option value="longterm"' + (longterm ? " selected" : "") + '>长期有效</option></select></div>' +
+        field("到期日期", "subrecordEnd", item ? item.endDate : "2027-06-18", false, "date");
     }
     if (type === "experience") {
       return field("项目名称", "subrecordName", item ? item.project : baseName, true) + field("承担角色", "subrecordType", item ? item.role : profile.bidRole, false) +
@@ -266,6 +268,7 @@
       container.classList.remove("hidden");
       document.getElementById("subrecordParseStatus").textContent = "解析完成，请核对自动填充的信息";
       subrecordParsed = true;
+      syncCertificateValidity();
       setSubrecordButton("确认导入", icons.check, false);
     }, 720);
   }
@@ -294,8 +297,20 @@
       document.getElementById("subrecordFile").addEventListener("change", function () { const file = this.files && this.files[0]; if (file) startSubrecordParsing(file); });
       setSubrecordButton("等待上传", icons.scan, true);
     }
+    syncCertificateValidity();
     window.knowledgePrototype.openLayer("personSubrecordModal");
   }
+
+  function syncCertificateValidity() {
+    const mode = document.getElementById("subrecordValidityMode");
+    const end = document.getElementById("subrecordEnd");
+    if (!mode || !end) return;
+    const longterm = mode.value === "longterm";
+    end.closest(".knowledge-form-field").classList.toggle("hidden", longterm);
+    end.disabled = longterm;
+    if (longterm) end.value = "";
+  }
+  document.addEventListener("change", function (event) { if (event.target.id === "subrecordValidityMode") syncCertificateValidity(); });
 
   function closeRecordModal() {
     if (subrecordTimer) window.clearTimeout(subrecordTimer);
@@ -322,6 +337,17 @@
       return;
     }
     let item = currentRecordItem;
+    if (currentRecordType === "certificate") {
+      const start = document.getElementById("subrecordStart");
+      const end = document.getElementById("subrecordEnd");
+      const fixed = document.getElementById("subrecordValidityMode").value === "fixed";
+      const missing = ["subrecordNumber", "subrecordIssuer"].find(function (id) { return !document.getElementById(id).value.trim(); });
+      if (missing) { window.showToast("请补齐证书编号和发证机构", "warning"); document.getElementById(missing).focus(); return; }
+      if (!start.value || fixed && !end.value || fixed && start.value > end.value) {
+        window.showToast(!start.value ? "请填写取得日期" : !end.value ? "请填写到期日期" : "到期日期不能早于取得日期", "warning");
+        (!start.value ? start : end).focus(); return;
+      }
+    }
     if (!item) {
       item = { id: person.id + "-" + currentRecordType.toUpperCase().slice(0, 3) + "-NEW-" + Date.now(), category: "people-record", recordType: currentRecordType, lifecycleState: "active", file: selectedFileName, sourceFile: selectedFile, owner: currentUserName };
       if (currentRecordType === "certificate") profile.certificates.push(item);
@@ -330,6 +356,9 @@
     }
     if (currentRecordType === "certificate") {
       item.name = name.value.trim(); item.type = type.value.trim(); item.number = document.getElementById("subrecordNumber").value.trim(); item.issuer = document.getElementById("subrecordIssuer").value.trim(); item.issueDate = document.getElementById("subrecordStart").value; item.endDate = document.getElementById("subrecordEnd").value;
+      item.validityMode = document.getElementById("subrecordValidityMode").value;
+      item.validityStartDate = item.issueDate;
+      item.validityDueDate = item.validityMode === "fixed" ? item.endDate : "";
     } else if (currentRecordType === "experience") {
       item.project = name.value.trim(); item.name = item.project + "项目经历证明"; item.role = type.value.trim(); item.period = document.getElementById("subrecordNumber").value.trim(); item.content = document.getElementById("subrecordIssuer").value.trim(); item.proof = "来源文件已关联";
     } else {

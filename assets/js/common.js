@@ -1,5 +1,52 @@
 (function () {
   "use strict";
+  const applied = new Map();
+  const selectSync = new Map();
+  window.BiddingQuery = {
+    value: function (id) { return applied.has(id) ? applied.get(id) : (document.getElementById(id) || {}).value || ""; },
+    reset: function (id) { applied.set(id, ""); },
+    apply: function (id) { const input = document.getElementById(id); if (input) applied.set(id, input.value); (selectSync.get(id) || []).forEach(function (sync) { sync(); }); },
+    set: function (id, value) { applied.set(id, value || ""); },
+    bind: function (id, selectIds, run, resetId) {
+      const input = document.getElementById(id);
+      const reset = document.getElementById(resetId);
+      if (!input || !reset || document.getElementById(id + "Query")) return;
+      if (!applied.has(id)) applied.set(id, input.value || "");
+      const searchSelects = [];
+      selectSync.set(id, searchSelects);
+      const query = function () { applied.set(id, input.value); searchSelects.forEach(function (sync) { sync(); }); run(); };
+      const button = document.createElement("button");
+      button.type = "button"; button.id = id + "Query"; button.className = "ghost-btn compact-btn";
+      button.innerHTML = '<span class="btn-icon"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></span><span>查询</span>';
+      reset.before(button);
+      button.addEventListener("click", query);
+      input.addEventListener("keydown", function (event) { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); query(); } });
+      selectIds.forEach(function (selectId) {
+        const select = document.getElementById(selectId);
+        if (!select) return;
+        select.addEventListener("change", query);
+        if (select.options.length <= 10) return;
+        const search = document.createElement("input");
+        const choices = document.createElement("datalist");
+        choices.id = selectId + "Options"; search.setAttribute("list", choices.id);
+        search.type = "search"; search.className = select.className + " query-select-search";
+        search.setAttribute("aria-label", select.getAttribute("aria-label") || "搜索并选择条件"); search.autocomplete = "off";
+        Array.from(select.options).forEach(function (option) { const item = document.createElement("option"); item.value = option.text; choices.appendChild(item); });
+        const sync = function () { search.value = select.selectedOptions.length ? select.selectedOptions[0].text : ""; };
+        sync(); select.classList.add("hidden"); select.after(search, choices); searchSelects.push(sync);
+        search.addEventListener("input", function () {
+          const option = Array.from(select.options).find(function (item) { return item.text === search.value; });
+          if (option || !search.value) { select.value = option ? option.value : select.options[0].value; select.dispatchEvent(new Event("change", { bubbles: true })); }
+        });
+        search.addEventListener("change", function () { if (!Array.from(select.options).some(function (item) { return item.text === search.value; })) sync(); });
+      });
+      reset.addEventListener("click", function () { applied.set(id, ""); queueMicrotask(function () { searchSelects.forEach(function (sync) { sync(); }); }); });
+    }
+  };
+})();
+
+(function () {
+  "use strict";
 
   const icons = {
     home: '<svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10.5V20h13v-9.5"/><path d="M9.5 20v-6h5v6"/></svg>',

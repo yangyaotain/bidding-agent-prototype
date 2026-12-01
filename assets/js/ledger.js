@@ -379,14 +379,14 @@
 
   // Home uses the same normalized records without initializing ledger controls.
   window.BiddingLedgerData = { all: loadRecords };
-  if (document.body.getAttribute("data-page") === "dashboard" || document.body.classList.contains("ledger-detail-page")) return;
+  if (!document.getElementById("ledgerTableBody")) return;
 
   function recordById(id) {
     return records.find(function (item) { return item.id === id; });
   }
 
   function baseMatches(record) {
-    const query = (document.getElementById("ledgerSearch").value || "").trim().toLowerCase();
+    const query = window.BiddingQuery.value("ledgerSearch").trim().toLowerCase();
     const year = document.getElementById("ledgerYearFilter").value;
     const owner = document.getElementById("ledgerOwnerFilter").value;
     const feeFilter = document.getElementById("ledgerFeeFilter").value;
@@ -501,6 +501,14 @@
     const tableWrap = document.getElementById("ledgerTableWrap");
     const empty = document.getElementById("ledgerEmptyState");
     body.innerHTML = pageRecords.map(rowTemplate).join("");
+    pageRecords.forEach(function (record, index) {
+      if (record.result === "pending") return;
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "ledger-action-btn review-action" + (record.reviewStatus === "已完成" ? " is-complete" : "");
+      button.setAttribute("data-ledger-review", record.id);
+      button.innerHTML = '<span class="btn-icon">' + icons.review + '</span><span>' + (record.reviewStatus === "已完成" ? "查看复盘" : record.reviewStatus === "复盘中" ? "继续复盘" : "项目复盘") + '</span>';
+      body.children[index].querySelector(".row-actions").appendChild(button);
+    });
     tableWrap.classList.toggle("hidden", filtered.length === 0);
     empty.classList.toggle("hidden", filtered.length !== 0);
     const end = Math.min(start + pageRecords.length, filtered.length);
@@ -655,7 +663,7 @@
   function syncFeeEditor() {
     const fee = currentPendingFee();
     if (!fee) return;
-    fee.name = document.getElementById("ledgerFeeName").value.trim() || fee.name;
+    fee.name = document.getElementById("ledgerFeeName").value.trim();
     fee.involved = document.getElementById("ledgerFeeInvolved").value === "true";
     fee.status = fee.involved ? document.getElementById("ledgerFeeStatus").value : "not_applicable";
     fee.basis = document.getElementById("ledgerFeeBasis").value.trim();
@@ -746,6 +754,8 @@
   function saveFees() {
     const record = recordById(feeId);
     if (!record) return;
+    const invalid = Array.from(document.querySelectorAll("#ledgerFeeModal input[type=number]:not(:disabled), #ledgerFeeModal input[type=date]:not(:disabled)")).find(function (input) { return !input.checkValidity(); });
+    if (invalid) { invalid.reportValidity(); return; }
     syncFeeEditor();
     for (let index = 0; index < pendingFees.length; index += 1) {
       const fee = pendingFees[index];
@@ -754,6 +764,14 @@
         return;
       }
       if (!fee.involved) continue;
+      for (const field of ["expectedAmount", "actualAmount", "refundAmount"]) {
+        if (!Number.isFinite(fee[field]) || fee[field] < 0) { focusFeeValidation(index, { expectedAmount: "#ledgerFeeExpectedAmount", actualAmount: "#ledgerFeeActualAmount", refundAmount: "#ledgerFeeRefundAmount" }[field], "费用金额必须为大于或等于 0 的有效数字"); return; }
+      }
+      if (!fee.owner) { focusFeeValidation(index, "#ledgerFeeOwner", "请选择费用负责人"); return; }
+      if (fee.type === "deposit" && (fee.refundAmount > fee.actualAmount || fee.refundDate && fee.paidDate && fee.refundDate < fee.paidDate)) {
+        focusFeeValidation(index, fee.refundAmount > fee.actualAmount ? "#ledgerFeeRefundAmount" : "#ledgerFeeRefundDate", "退回金额不能超过实缴金额，退回日期不能早于缴纳日期"); return;
+      }
+      if (fee.type === "deposit" && fee.status === "refunded" && !(fee.refundAmount > 0)) { focusFeeValidation(index, "#ledgerFeeRefundAmount", "请填写保证金实际退回金额"); return; }
       if (["pending_payment", "paid", "paid_pending_refund", "refunding", "refunded", "converted"].indexOf(fee.status) !== -1 && !fee.expectedAmount) {
         focusFeeValidation(index, "#ledgerFeeExpectedAmount", "请填写" + fee.name + "的应付金额");
         return;
@@ -820,6 +838,21 @@
     const winner = document.getElementById("ledgerWinner").value.trim();
     const winningAmount = document.getElementById("ledgerWinningAmount").value;
     const source = document.getElementById("ledgerResultSource").value.trim();
+    const score = document.getElementById("ledgerScore").value;
+    const rank = document.getElementById("ledgerRank").value;
+    if (!["pending", "won", "lost"].includes(result)) return;
+    if (result !== "pending") {
+      const invalid = ["ledgerScore", "ledgerRank", "ledgerWinningAmount", "ledgerResultDate"].map(function (id) { return document.getElementById(id); }).find(function (field) { return !field.checkValidity(); });
+      if (invalid) { invalid.reportValidity(); return; }
+      const checks = [
+        [score === "" || Number.isFinite(Number(score)) && Number(score) >= 0 && Number(score) <= 100, "#ledgerScore", "得分须为 0～100 的数字"],
+        [rank === "" || Number.isInteger(Number(rank)) && Number(rank) > 0, "#ledgerRank", "排名须为正整数"],
+        [winningAmount === "" || Number.isFinite(Number(winningAmount)) && Number(winningAmount) > 0, "#ledgerWinningAmount", "中标金额须为大于 0 的数字"],
+        [!resultDate || !record.bidDate || resultDate >= record.bidDate, "#ledgerResultDate", "结果公布日期不能早于投标日期"]
+      ];
+      const failed = checks.find(function (check) { return !check[0]; });
+      if (failed) { notify(failed[2], "warning", failed[1]); document.querySelector(failed[1]).focus(); return; }
+    }
     if (result !== "pending" && !resultDate) {
       notify("请选择结果公布日期", "warning", "#ledgerResultDate");
       return;
@@ -837,9 +870,9 @@
       return;
     }
     record.result = result;
-    record.resultDate = resultDate;
-    record.score = document.getElementById("ledgerScore").value;
-    record.rank = document.getElementById("ledgerRank").value;
+    record.resultDate = result === "pending" ? "" : resultDate;
+    record.score = result === "pending" ? "" : score;
+    record.rank = result === "pending" ? "" : rank;
     record.winner = result === "pending" ? "" : winner;
     record.winningAmount = result === "pending" ? "" : winningAmount;
     record.source = source;
@@ -901,6 +934,7 @@
       homeScope: homeScope,
       currentPage: currentPage,
       search: document.getElementById("ledgerSearch").value,
+      appliedSearch: window.BiddingQuery.value("ledgerSearch"),
       year: document.getElementById("ledgerYearFilter").value,
       owner: document.getElementById("ledgerOwnerFilter").value,
       fee: document.getElementById("ledgerFeeFilter").value
@@ -921,10 +955,11 @@
       try { state = JSON.parse(window.BiddingDemoSession.sessionStorage.getItem("biddingLedgerListState") || "null"); } catch (error) { state = null; }
     }
     if (!state || typeof state !== "object" || Array.isArray(state)) return;
-    activeFilter = ["all", "pending", "won", "lost"].indexOf(state.activeFilter) === -1 ? "all" : state.activeFilter;
+    activeFilter = ["all", "pending", "won", "lost", "review"].indexOf(state.activeFilter) === -1 ? "all" : state.activeFilter;
     homeScope = ["followup", "pending"].includes(state.homeScope) ? state.homeScope : "";
     currentPage = Number.isInteger(state.currentPage) && state.currentPage > 0 ? state.currentPage : 1;
     document.getElementById("ledgerSearch").value = state.search || "";
+    window.BiddingQuery.set("ledgerSearch", typeof state.appliedSearch === "string" ? state.appliedSearch : state.search);
     document.getElementById("ledgerYearFilter").value = state.year || currentYear;
     if (!document.getElementById("ledgerYearFilter").value) document.getElementById("ledgerYearFilter").value = currentYear;
     document.getElementById("ledgerOwnerFilter").value = state.owner || "all";
@@ -979,6 +1014,9 @@
   function renderReviewActions(actions) {
     const list = document.getElementById("ledgerReviewActionList");
     list.innerHTML = actions.length ? actions.map(reviewActionTemplate).join("") : '<div class="ledger-review-empty">暂未添加改进事项，可点击右上角“添加事项”。</div>';
+    list.querySelectorAll("[data-remove-review-action]").forEach(function (button) {
+      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></svg><span>移除</span>';
+    });
   }
 
   function collectReviewActions() {
@@ -989,7 +1027,7 @@
         dueDate: row.querySelector("[data-review-action-date]").value,
         done: row.querySelector("[data-review-action-done]").checked
       };
-    }).filter(function (action) { return action.task; });
+    });
   }
 
   function openReviewEditor(id) {
@@ -1030,6 +1068,7 @@
     const strengths = document.getElementById("ledgerReviewStrengths").value.trim();
     const weaknesses = document.getElementById("ledgerReviewWeaknesses").value.trim();
     const actions = collectReviewActions();
+    if (record.result === "pending") { notify("请先维护正式投标结果，再保存复盘", "warning"); return; }
     if (complete && !summary) {
       notify("请填写评审反馈与结论摘要", "warning", "#ledgerReviewSummary");
       return;
@@ -1038,10 +1077,15 @@
       notify("请至少填写主要优势或失分原因", "warning", "#ledgerReviewStrengths");
       return;
     }
-    if (complete && !actions.length) {
+    if (complete && !actions.some(function (action) { return action.task; })) {
       notify("请至少添加一项明确的改进事项", "warning", "#ledgerReviewActionList");
       return;
     }
+    const owner = document.getElementById("ledgerReviewOwner").value;
+    const dueDate = document.getElementById("ledgerReviewDueDate").value;
+    if (complete && (!owner || !dueDate)) { notify("请填写复盘负责人和计划完成日期", "warning", !owner ? "#ledgerReviewOwner" : "#ledgerReviewDueDate"); return; }
+    if (complete && actions.some(function (action) { return !action.task || !action.owner || !action.dueDate; })) { notify("请补齐每项改进事项的内容、负责人和完成日期，或移除空白行", "warning", "#ledgerReviewActionList"); return; }
+    if (actions.some(function (action) { return action.dueDate && record.resultDate && action.dueDate < record.resultDate; }) || dueDate && record.resultDate && dueDate < record.resultDate) { notify("复盘及改进事项日期不能早于结果公布日期", "warning", "#ledgerReviewDueDate"); return; }
     record.review = {
       summary: summary,
       strengths: strengths,
@@ -1049,7 +1093,7 @@
       experience: document.getElementById("ledgerReviewExperience").value.trim(),
       owner: document.getElementById("ledgerReviewOwner").value,
       dueDate: document.getElementById("ledgerReviewDueDate").value,
-      completedAt: complete ? todayString() : record.review.completedAt || "",
+      completedAt: complete ? todayString() : "",
       actions: actions
     };
     record.reviewStatus = complete ? "已完成" : "复盘中";
@@ -1286,6 +1330,7 @@
   function initEvents() {
     document.querySelectorAll("[data-ledger-filter]").forEach(function (button) {
       button.addEventListener("click", function () {
+        window.BiddingQuery.apply("ledgerSearch");
         activeFilter = button.getAttribute("data-ledger-filter");
         homeScope = "";
         currentPage = 1;
@@ -1297,10 +1342,7 @@
         renderTable();
       });
     });
-    document.getElementById("ledgerSearch").addEventListener("input", function () { currentPage = 1; renderTable(); });
-    ["ledgerYearFilter", "ledgerOwnerFilter", "ledgerFeeFilter"].forEach(function (id) {
-      document.getElementById(id).addEventListener("change", function () { currentPage = 1; renderTable(); });
-    });
+    window.BiddingQuery.bind("ledgerSearch", ["ledgerYearFilter", "ledgerOwnerFilter", "ledgerFeeFilter"], function () { currentPage = 1; renderTable(); }, "resetLedgerFilters");
     document.getElementById("resetLedgerFilters").addEventListener("click", resetFilters);
     document.getElementById("exportLedgerBtn").addEventListener("click", exportLedger);
     document.getElementById("ledgerResultStatus").addEventListener("change", updateResultFieldState);
@@ -1433,8 +1475,8 @@
     initBackdrop();
     if (!applyHomeEntry()) restoreListState();
     renderMetrics();
-    renderTable();
     initEvents();
+    renderTable();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

@@ -55,7 +55,8 @@
   }
   function contents(project, version, id) {
     const snapshot = window.BiddingBidVersions.loadSnapshot(project, version.id, id);
-    return snapshot || window.ProjectWorkspaceData.documents(project)[id].pages.map(function (page) { return page.html; });
+    const documents = project.workspaceProfile ? window.ProjectWorkspaceData.documents(project) : window.BidDocumentFlowData;
+    return snapshot || documents[id].pages.map(function (page) { return page.html; });
   }
   function download(bytes, name, type) {
     const url = URL.createObjectURL(new Blob([bytes], { type: type || "application/zip" }));

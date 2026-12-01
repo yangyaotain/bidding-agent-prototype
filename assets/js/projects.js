@@ -52,7 +52,7 @@
   }
 
   function projectMatches(project) {
-    const query = (document.getElementById("projectSearch").value || "").trim().toLowerCase();
+    const query = window.BiddingQuery.value("projectSearch").trim().toLowerCase();
     const stage = document.getElementById("stageFilter").value;
     const owner = document.getElementById("ownerFilter").value;
     const searchable = [project.name, project.id, project.purchaser].join(" ").toLowerCase();
@@ -153,20 +153,25 @@
     pendingAction = action;
     const isDelete = action === "delete";
     document.getElementById("projectActionTitle").textContent = isDelete ? "删除已归档项目" : "归档项目";
-    document.getElementById("projectActionDescription").textContent = isDelete ? "删除后该项目将从项目列表移除。" : "归档后项目将进入已归档列表。";
+    document.getElementById("projectActionDescription").textContent = isDelete ? "删除项目工作区，正式归档记录继续保留。" : "进入交付归档，核对正式版本及知识沉淀范围。";
     document.getElementById("projectActionMessage").textContent = (isDelete ? "确认删除“" : "确认归档“") + project.name + '”？';
-    document.getElementById("projectActionHint").textContent = isDelete ? "此操作不可撤销，请确认项目资料已无需继续保留。" : "归档后仍可进入项目查看，并可在投标台账中继续维护结果。";
+    document.getElementById("projectActionHint").textContent = isDelete ? "项目将从列表移除；台账、结果凭证、费用及归档文件保留，来源机会解除关联并保留原投标决定。" : "请在交付页完成正式归档确认，归档前仍需满足智能检查、人工审核和知识范围确认条件。";
     document.getElementById("projectActionAlert").className = "info-alert " + (isDelete ? "danger" : "warning");
     const confirm = document.getElementById("confirmProjectAction");
     confirm.className = "primary-btn project-action-confirm" + (isDelete ? " danger" : "");
-    confirm.querySelector("span:last-child").textContent = isDelete ? "确认删除" : "确认归档";
+    confirm.querySelector("span:last-child").textContent = isDelete ? "确认删除" : "前往交付归档";
     window.projectPrototype.openLayer("projectActionModal");
   }
 
   function confirmProjectAction() {
     try {
-      if (pendingAction === "archive") window.BiddingProjectStore.save(pendingProjectId, { status: "archived", stage: "交付归档", stageDetail: "已完成交付并归档", progress: 100, deadlineText: "已归档" });
-      else window.BiddingProjectStore.remove(pendingProjectId);
+      if (pendingAction === "archive") {
+        const project = window.BiddingProjectStore.get(pendingProjectId);
+        if (!project || !window.BiddingProjectStore.allowed(project, "delivery")) throw new Error("请先完成当前版本的质量审核。");
+        window.location.href = "project-delivery.html?id=" + encodeURIComponent(pendingProjectId);
+        return;
+      }
+      window.BiddingProjectStore.remove(pendingProjectId);
       projects = window.BiddingProjectStore.all();
       window.projectPrototype.closeLayers(); updateProjectCounts(); renderProjects();
       if (window.showToast) window.showToast(pendingAction === "delete" ? "已删除归档项目" : "项目已归档");
@@ -177,19 +182,14 @@
   function initEvents() {
     document.querySelectorAll("[data-project-filter]").forEach(function (button) {
       button.addEventListener("click", function () {
+        window.BiddingQuery.apply("projectSearch");
         activeFilter = button.getAttribute("data-project-filter");
         currentPage = 1;
         document.querySelectorAll("[data-project-filter]").forEach(function (item) { item.classList.toggle("active", item === button); });
         renderProjects();
       });
     });
-    ["projectSearch", "stageFilter", "ownerFilter"].forEach(function (id) {
-      const node = document.getElementById(id);
-      node.addEventListener(id === "projectSearch" ? "input" : "change", function () {
-        currentPage = 1;
-        renderProjects();
-      });
-    });
+    window.BiddingQuery.bind("projectSearch", ["stageFilter", "ownerFilter"], function () { currentPage = 1; renderProjects(); }, "resetProjectFilters");
     document.getElementById("resetProjectFilters").addEventListener("click", function () {
       activeFilter = "all";
       currentPage = 1;

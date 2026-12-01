@@ -6,6 +6,33 @@
   let currentArchiveFiles = [];
   let noticeTimer = null;
   let activeVersionId = "";
+  let activeBatchId = "";
+
+  function archiveRecord() {
+    const batch = currentRecord && (currentRecord.archiveBatches || []).find(function (entry) { return entry.id === activeBatchId; });
+    return batch ? Object.assign({}, currentRecord, batch) : currentRecord;
+  }
+
+  function renderArchiveBatches() {
+    const batches = currentRecord.archiveBatches || [];
+    const list = document.getElementById("ledgerArchiveBatchList");
+    list.classList.toggle("hidden", batches.length < 2);
+    if (!activeBatchId && batches.length) activeBatchId = batches[batches.length - 1].id;
+    list.innerHTML = batches.map(function (batch, index) {
+      return '<button class="ghost-btn compact-btn' + (batch.id === activeBatchId ? ' active' : '') + '" type="button" data-archive-batch="' + escapeHtml(batch.id) + '" aria-pressed="' + (batch.id === activeBatchId) + '"><span class="btn-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M9 13h6"/></svg></span><span>第 ' + (index + 1) + ' 次归档 · ' + escapeHtml(batch.archiveVersion || "正式交付") + '</span></button>';
+    }).join("");
+  }
+
+  function renderArchiveBatch() {
+    const record = archiveRecord();
+    setText("archiveVersion", record.archiveVersion);
+    setText("archiveTime", record.archiveTime || record.at);
+    setText("archiveOperator", record.archiveOperator || record.operator);
+    setText("archiveVersionTotal", (record.archiveVersions || []).length + " 个");
+    setText("archiveVersionCount", "共 " + (record.archiveVersions || []).length + " 个版本");
+    renderArchiveVersions(record.archiveVersions || []);
+    renderSelectedArchiveFiles();
+  }
 
   function initReturnLinks() {
     try {
@@ -230,7 +257,8 @@
   }
 
   function selectedArchiveVersion() {
-    const versions = currentRecord && Array.isArray(currentRecord.archiveVersions) ? currentRecord.archiveVersions : [];
+    const record = archiveRecord();
+    const versions = record && Array.isArray(record.archiveVersions) ? record.archiveVersions : [];
     return versions.find(function (version) { return version.id === activeVersionId; }) || null;
   }
 
@@ -301,7 +329,7 @@
 
   function renderSelectedArchiveFiles() {
     const version = selectedArchiveVersion();
-    currentArchiveFiles = currentRecord ? archiveFilesForVersion(currentRecord, version) : [];
+    currentArchiveFiles = currentRecord ? archiveFilesForVersion(archiveRecord(), version) : [];
     setText("archiveFileDescription", version
       ? "招标文件保留上传原格式，当前展示 " + version.number + " 对应的标书归档文件。"
       : "招标文件保留上传原格式，标书文件按人工版本分别归档。");
@@ -326,7 +354,8 @@
       profile: previewProfile(file),
       name: file.name,
       size: sizeMatch ? sizeMatch[0] : "—",
-      context: scope === "result" ? "投标台账结果佐证" : "投标台账归档文件"
+      context: scope === "result" ? "投标台账结果佐证" : "投标台账归档文件",
+      projectId: scope === "archive" && file.versionId ? currentRecord.id : "", versionId: file.versionId || ""
     });
   }
 
@@ -351,6 +380,7 @@
     const reviewData = record.review || {};
     const reviewActions = Array.isArray(reviewData.actions) ? reviewData.actions : [];
     currentRecord = record;
+    renderArchiveBatches();
     document.title = record.name + " - 投标台账 - 投标助手";
     setText("ledgerDetailBreadcrumbTitle", record.name);
     setText("ledgerDetailPageTitle", record.name);
@@ -379,6 +409,8 @@
     setText("archiveVersionCount", "共 " + archiveVersions.length + " 个版本");
     renderArchiveVersions(archiveVersions);
     renderSelectedArchiveFiles();
+
+    renderArchiveBatch();
 
     setTag("bidResultStatus", result);
     setText("bidResultDate", record.resultDate || "待公布");
@@ -783,6 +815,15 @@
   }
 
   function startDownload(file, scope) {
+    if (scope === "archive" && file.versionId && /技术标|商务标/.test(file.name)) {
+      const project = window.BiddingProjectStore.get(currentRecord.id) || window.BiddingProjectStore.getArchived(currentRecord.id) || archiveRecord().project;
+      const version = (archiveRecord().archiveVersions || []).find(function (v) { return v.id === file.versionId; });
+      if (project && version && window.BiddingBidVersions.loadSnapshot(project, version.id, file.name.includes("技术标") ? "technical" : "business")) {
+        const format = /\.pdf$/i.test(file.name) ? "pdf" : "docx";
+        window.BiddingProjectExport.download(window.BiddingProjectExport.file(project, version, file.name.includes("技术标") ? "technical" : "business", format), file.name, format === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        showDownloadNotice("已开始浏览器下载：" + file.name); return;
+      }
+    }
     const href = knownDownloadHref(currentRecord, file, scope);
     if (href && String(file.name || "").toLowerCase().endsWith(".pdf")) {
       downloadPdf(href, file);
@@ -801,10 +842,15 @@
 
   function initEvents() {
     document.addEventListener("click", function (event) {
+      const batchButton = event.target.closest("[data-archive-batch]");
+      if (batchButton && currentRecord) {
+        activeBatchId = batchButton.getAttribute("data-archive-batch"); activeVersionId = "";
+        renderArchiveBatches(); renderArchiveBatch(); return;
+      }
       const versionButton = event.target.closest("[data-ledger-version]");
       if (versionButton && currentRecord) {
         activeVersionId = versionButton.getAttribute("data-ledger-version");
-        renderArchiveVersions(currentRecord.archiveVersions || []);
+        renderArchiveVersions(archiveRecord().archiveVersions || []);
         renderSelectedArchiveFiles();
         return;
       }

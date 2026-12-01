@@ -243,8 +243,11 @@ body.layer-open {
 
 .ledger-table .row-actions {
   gap: 5px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
+
+.ledger-archive-batches { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.ledger-archive-batches .active { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); }
 
 .ledger-action-btn {
   min-height: 30px;
@@ -1757,3 +1760,5 @@ body.layer-open {
 .ledger-review-modal .layer-head h3 {
   font-size: var(--font-size-modal-title);
 }
+.ledger-review-action-remove { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.ledger-review-action-remove svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }

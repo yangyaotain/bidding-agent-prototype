@@ -910,6 +910,11 @@
       const missing = required.find(function (id) { return !document.getElementById(id).value.trim(); });
       if (missing) { window.showToast("请核对资料名称、类型和 AI 摘要", "warning", "#" + missing); document.getElementById(missing).focus(); return; }
       const validityMode = document.getElementById("assetValidityMode").value;
+      const needsValidity = categorySupportsValidity(document.getElementById("assetCategory").value);
+      const startDate = document.getElementById("assetValidityStart").value;
+      const dueDate = document.getElementById("assetValidityDue").value;
+      if (needsValidity && !startDate) { window.showToast("请补充生效日期", "warning", "#assetValidityStart"); document.getElementById("assetValidityStart").focus(); return; }
+      if (needsValidity && validityMode === "fixed" && startDate && dueDate && startDate > dueDate) { window.showToast("到期日期不能早于生效日期", "warning", "#assetValidityDue"); document.getElementById("assetValidityDue").focus(); return; }
       if (validityMode === "fixed" && !document.getElementById("assetValidityDue").value) {
         window.showToast("请补充到期日期", "warning", "#assetValidityDue");
         document.getElementById("assetValidityDue").focus();
@@ -932,7 +937,7 @@
         currentItem.description = document.getElementById("assetDescription").value.trim();
         currentItem.validityMode = document.getElementById("assetValidityMode").value;
         currentItem.validityStartDate = document.getElementById("assetValidityStart").value;
-        currentItem.validityDueDate = document.getElementById("assetValidityDue").value;
+        currentItem.validityDueDate = validityMode === "fixed" ? dueDate : "";
         currentItem.startDate = currentItem.validityStartDate;
         currentItem.endDate = currentItem.validityDueDate;
         const replacementFile = document.getElementById("assetFile").files[0];

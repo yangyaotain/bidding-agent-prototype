@@ -141,7 +141,7 @@ function Test-StaticPrototype {
     $nodePath = Resolve-NodePath
     $jsFiles = @(
         Get-ChildItem -Path $script:RepoRoot -Recurse -File -Filter "*.js" |
-            Where-Object { $_.FullName -notmatch "[\\/](\.git|\.codex-submit-test|node_modules)[\\/]" }
+            Where-Object { $_.FullName -notmatch "[\\/](\.git|\.codex-submit-test|node_modules|work|outputs)[\\/]" }
     )
     foreach ($file in $jsFiles) {
         & $nodePath --check $file.FullName
@@ -155,7 +155,7 @@ function Test-StaticPrototype {
         Get-ChildItem -Path $script:RepoRoot -Recurse -File |
             Where-Object {
                 $_.Extension -in $textExtensions -and
-                $_.FullName -notmatch "[\\/](\.git|\.codex-submit-test|node_modules)[\\/]"
+                $_.FullName -notmatch "[\\/](\.git|\.codex-submit-test|node_modules|work|outputs)[\\/]"
             }
     )
     foreach ($file in $textFiles) {
@@ -168,7 +168,7 @@ function Test-StaticPrototype {
 
     $cssFiles = @(
         Get-ChildItem -Path $script:RepoRoot -Recurse -File -Filter "*.css" |
-            Where-Object { $_.FullName -notmatch "[\\/](\.git|\.codex-submit-test|node_modules)[\\/]" }
+            Where-Object { $_.FullName -notmatch "[\\/](\.git|\.codex-submit-test|node_modules|work|outputs)[\\/]" }
     )
     foreach ($file in $cssFiles) {
         $content = [System.IO.File]::ReadAllText($file.FullName, $script:StrictUtf8)
@@ -181,7 +181,7 @@ function Test-StaticPrototype {
 
     $htmlFiles = @(
         Get-ChildItem -Path $script:RepoRoot -Recurse -File -Filter "*.html" |
-            Where-Object { $_.FullName -notmatch "[\\/](\.git|\.codex-submit-test|node_modules)[\\/]" }
+            Where-Object { $_.FullName -notmatch "[\\/](\.git|\.codex-submit-test|node_modules|work|outputs)[\\/]" }
     )
     $missingReferences = @()
     foreach ($file in $htmlFiles) {

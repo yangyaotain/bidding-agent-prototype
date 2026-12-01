@@ -141,10 +141,10 @@
   </main>
 
   <section class="prototype-modal" id="deliveryReturnRevisionModal" aria-hidden="true" aria-label="从交付归档退回修改">
-    <header class="layer-head"><div><h3>退回标书修改</h3><p>退回后将结束当前交付版本，返回标书编制并重新执行智能检查和人工质量审核。</p></div><button class="layer-close" type="button" data-close-layer aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+    <header class="layer-head"><div><h3>退回标书修改</h3><p>基于交付版本创建新版本，项目返回标书编制，重新执行智能检查和人工质量审核。</p></div><button class="layer-close" type="button" data-close-layer aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
     <div class="layer-body">
       <label class="delivery-return-reason-field"><span>退回原因</span><textarea id="deliveryReturnReason" rows="4" placeholder="请输入需要修改的内容，例如：请调整技术标售后服务承诺，并重新核对商务标报价。"></textarea></label>
-      <div class="info-alert warning"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div><strong>当前人工审核通过状态将失效</strong><span>修改完成后需重新执行智能检查，并再次提交人工质量审核；审核通过后才能重新进入交付归档。</span></div></div>
+      <div class="info-alert warning"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div><strong>新版本需要重新检查和审核</strong><span>原交付版本、审核结果及已完成的归档批次继续保留。新版本审核通过后重新交付，归档时追加新的批次。</span></div></div>
     </div>
     <footer class="layer-footer"><button class="ghost-btn" type="button" data-close-layer><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></span><span>取消</span></button><button class="primary-btn delivery-return-confirm" id="confirmDeliveryReturnRevision" type="button"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></span><span>确认退回修改</span></button></footer>
   </section>
@@ -202,6 +202,9 @@
   <script src="../assets/js/project-common.js"></script>
   <script src="../assets/js/bid-versioning.js"></script>
   <script src="../assets/js/project-document-export.js"></script>
+  <script src="../assets/js/bid-document-flow-data.js"></script>
+  <script src="../assets/js/knowledge-data.js"></script>
+  <script src="../assets/js/ledger.js"></script>
   <script src="../assets/js/project-delivery.js"></script>
 </body>
 </html>

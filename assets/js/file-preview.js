@@ -171,14 +171,14 @@
   }
 
   function bidDocumentProfile(key) {
-    const project = window.BiddingProjectStore && window.BiddingProjectStore.get(params.get("projectId"));
+    const project = window.BiddingProjectStore && (window.BiddingProjectStore.get(params.get("projectId")) || window.BiddingProjectStore.getArchived(params.get("projectId")));
     if (params.get("projectId") && !project) return missingProjectProfile();
     const source = project && project.workspaceProfile ? window.ProjectWorkspaceData.documents(project) : window.BidDocumentFlowData || {};
     const documentKey = key === "bid-business" ? "business" : "technical";
     const bidDocument = source[documentKey];
     if (!bidDocument) return null;
     let pages = bidDocument.pages;
-    if (project && project.workspaceProfile && window.BiddingBidVersions) {
+    if (project && window.BiddingBidVersions) {
       const snapshot = params.get("versionId") ? window.BiddingBidVersions.loadSnapshot(project, params.get("versionId"), documentKey) : null;
       if (Array.isArray(snapshot)) pages = snapshot.map(function (html, i) { return { number: i + 1, html: html }; });
     }
@@ -202,7 +202,7 @@
     return { name: requestedName || "项目文件", formatLabel: requestedFormat || inferredFormatLabel(requestedName), size: "—", kind: "bid-document", projectNumber: params.get("projectId"), pages: 1, pageData: [{ number: 1, html: "<h1>项目记录已移除</h1><p>请返回项目列表选择当前项目。</p>" }], sections: [{ page: 1, title: "项目记录已移除", kind: "bid-section" }] };
   }
   function genericProfile() {
-    const project = window.BiddingProjectStore && window.BiddingProjectStore.get(params.get("projectId"));
+    const project = window.BiddingProjectStore && (window.BiddingProjectStore.get(params.get("projectId")) || window.BiddingProjectStore.getArchived(params.get("projectId")));
     if (params.get("projectId") && !project) return missingProjectProfile();
     if (project && project.workspaceProfile && fileKey === "project-source") {
       return { name: requestedName || project.fileName, formatLabel: requestedFormat || inferredFormatLabel(requestedName), size: requestedSize || "—", kind: "bid-document", projectNumber: project.id,

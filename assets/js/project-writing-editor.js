@@ -447,16 +447,31 @@
     list.innerHTML = bidVersions.slice().reverse().map(function (version) {
       const meta = versionApi.statusMeta(version);
       const current = baseVersion && version.id === baseVersion.id;
+      const reviewEvents = versionApi.reviewHistory(version).map(function (event) {
+        return '<p class="bid-version-history-meta">' + escapeHtml("第 " + event.round + " 轮 · " + event.action + " · " + (event.by || "未留存操作人") + " · " + versionApi.formatDateTime(event.at) + (event.reason ? " · " + event.reason : "")) + '</p>';
+      }).join("");
       return '<article class="bid-version-history-item' + (current ? " current" : "") + '">' +
         '<header><div class="bid-version-history-title"><strong>' + escapeHtml(version.number) + '</strong><span class="status-tag ' + meta.tone + '">' + meta.label + '</span>' + (version.isDeliveryVersion ? '<span class="status-tag blue">正式交付版本</span>' : "") + '</div><span class="bid-version-history-meta">' + escapeHtml(version.createdBy) + " · " + escapeHtml(versionApi.formatDateTime(version.createdAt)) + "</span></header>" +
         "<p>" + escapeHtml(version.note || "人工保存版本") + "</p>" +
+        reviewEvents +
         '<div class="bid-version-lifecycle"><span class="' + ((version.check || {}).status === "passed" ? "green" : (version.check || {}).status === "result" ? "orange" : "") + '">' + escapeHtml(versionCheckLabel(version)) + '</span><span class="' + ((version.review || {}).status === "approved" ? "green" : ["pending", "returned"].indexOf((version.review || {}).status) !== -1 ? "orange" : "") + '">' + escapeHtml(versionReviewLabel(version)) + "</span></div>" +
         '<div class="bid-version-history-actions"><button class="ghost-btn" type="button" data-version-preview="' + escapeHtml(version.id) + '" data-version-document="technical"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.5"/></svg></span><span>预览技术标</span></button><button class="ghost-btn" type="button" data-version-preview="' + escapeHtml(version.id) + '" data-version-document="business"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.5"/></svg></span><span>预览商务标</span></button><button class="secondary-btn" type="button" data-version-continue="' + escapeHtml(version.id) + '"' + (current ? " disabled" : "") + '><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></svg></span><span>' + (current ? "当前版本" : "基于此版本编制") + "</span></button></div>" +
         "</article>";
     }).join("");
+    all("[data-version-continue]", list).forEach(function (button) {
+      const id = button.getAttribute("data-version-continue");
+      const reason = versionApi.forkReason(project);
+      button.disabled = Boolean(reason || (baseVersion && baseVersion.id === id && !versionApi.editReason(project, id)));
+      button.title = reason || "创建新版本并保留来源版本";
+      one("span:last-child", button).textContent = button.disabled && !reason ? "当前版本" : "基于此版本编制";
+    });
   }
 
   function openSaveBidVersionModal() {
+    if (versionApi && versionApi.editReason(project, state.baseVersionId)) {
+      toast(versionApi.editReason(project, state.baseVersionId), "warning");
+      return;
+    }
     if (!versionApi) {
       saveCurrentDocument(true);
       return;
@@ -469,6 +484,10 @@
   }
 
   function saveBidVersion() {
+    if (versionApi && (versionApi.editReason(project, state.baseVersionId) || versionApi.forkReason(project))) {
+      toast(versionApi.editReason(project, state.baseVersionId) || versionApi.forkReason(project), "warning");
+      return false;
+    }
     if (!versionApi) {
       return saveCurrentDocument(true);
     }
@@ -479,7 +498,7 @@
     const noteField = one("#bidVersionNote");
     const note = String(noteField ? noteField.value : "").trim() || "基于当前内容另存技术标与商务标新版本。";
     const result = versionApi.create(project, {
-      createdBy: project.owner || "李明远",
+      createdBy: versionApi.operator(),
       note: note,
       snapshots: {
         technical: pagesForVersionSnapshot("technical"),
@@ -522,24 +541,36 @@
 
   function continueFromBidVersion(versionId) {
     if (!versionApi) return;
+    if (versionApi.forkReason(project)) { toast(versionApi.forkReason(project), "warning"); return; }
+    if ((state.dirty || state.versionDirty) && !versionApi.editReason(project, state.baseVersionId) && !saveCurrentVersion(false)) {
+      toast("当前修改保存失败，请保存后再切换版本", "warning"); return;
+    }
+    refreshBidVersions();
     const version = versionApi.find(bidVersions, versionId);
     if (!version) return;
+    const snapshots = {};
     ["technical", "business"].forEach(function (documentId) {
-      const snapshot = versionApi.loadSnapshot(project, version.id, documentId) ||
+      snapshots[documentId] = versionApi.loadSnapshot(project, version.id, documentId) ||
         (data[documentId].pages || []).map(function (page) { return page.html; });
-      safeStorageSet(storagePrefix + documentId, JSON.stringify({ pages: snapshot, savedAt: Date.now() }));
     });
-    state.baseVersionId = version.id;
-    versionApi.setDraftBase(project, version.id);
-    state.versionDirty = true;
+    const result = versionApi.create(project, { basedOnVersionId: version.id, note: "基于 " + version.number + " 编制新版本。", snapshots: snapshots });
+    if (!result.saved) { toast("新版本创建失败，请重试", "warning"); return; }
+    ["technical", "business"].forEach(function (id) { safeStorageSet(storagePrefix + id, JSON.stringify({ pages: snapshots[id], savedAt: Date.now() })); });
+    state.baseVersionId = result.version.id;
+    state.versionDirty = false;
     state.dirty = false;
+    state.quality = { status: "idle", batch: 0, score: 0, startedAt: 0, issues: {}, versionId: result.version.id, versionNumber: result.version.number };
+    saveQualityState();
+    saveProjectPatch({ stage: "标书编制", stageDetail: "基于 " + version.number + " 编制 " + result.version.number, status: "ongoing", progress: 64 });
     renderDocument();
     validateAiChatDraft(state.aiChat);
     renderBidVersionContext();
     renderBidVersionHistory();
-    setSaveState("dirty", "已基于 " + version.number + " 加载内容 · 当前版本有未保存修改");
+    updateQualityReviewUI();
+    setEditorQualityLocked(false);
+    setSaveState("saved", "已创建 " + result.version.number + " · 来源 " + version.number);
     if (window.projectPrototype) window.projectPrototype.closeLayers();
-    toast("已基于 " + version.number + " 加载内容，保存前请确认当前版本");
+    toast("已基于 " + version.number + " 创建 " + result.version.number + "，原版本已保留", "success");
   }
 
   function previewBidVersion(versionId, documentId) {
@@ -560,6 +591,7 @@
   }
 
   function saveCurrentDocument(showMessage) {
+    if (versionApi && versionApi.editReason(project, state.baseVersionId)) return false;
     window.clearTimeout(state.saveTimer);
     const pageContent = all(".bid-page-content", pagesRoot()).map(cleanDocumentClone);
     const saved = safeStorageSet(storagePrefix + state.activeId, JSON.stringify({ pages: pageContent, savedAt: Date.now() }));
@@ -591,6 +623,8 @@
   }
 
   function saveCurrentVersion(showNotification, revision) {
+    const lockReason = versionApi && versionApi.editReason(project, state.baseVersionId);
+    if (lockReason) { if (showNotification) toast(lockReason, "warning"); return null; }
     const currentVersion = baseBidVersion() || latestBidVersion();
     if (revision) {
       if (!currentVersion) return null;
@@ -674,6 +708,7 @@
   }
 
   function markDirty() {
+    if (versionApi && versionApi.editReason(project, state.baseVersionId)) return;
     state.dirty = true;
     state.versionDirty = true;
     invalidatePassedQualityOnEdit();
@@ -1560,6 +1595,9 @@
   }
 
   function setEditorQualityLocked(locked, lockedLabel) {
+    const versionLock = versionApi && versionApi.editReason(project, state.baseVersionId);
+    locked = Boolean(locked || versionLock);
+    lockedLabel = versionLock || lockedLabel;
     const shell = one(".bid-editor-shell");
     shell.classList.toggle("quality-review-locked", locked);
     pagesRoot().setAttribute("contenteditable", locked ? "false" : "true");
@@ -1570,7 +1608,7 @@
     });
     if (locked) {
       dismissAiSelection();
-      setSaveState("saving", lockedLabel || "检查版本已锁定");
+      setSaveState("saving", versionLock ? "当前版本只读 · 可从版本历史创建新版本" : lockedLabel || "检查版本已锁定");
       for (const group of state.aiChatsByDocument.values()) {
         for (const chat of group.chats) {
           if (chat.run) completeAiRunDisplay(chat.run, true);
@@ -1692,6 +1730,7 @@
   }
 
   function startQualityReview() {
+    if (versionApi && versionApi.editReason(project, state.baseVersionId)) { toast(versionApi.editReason(project, state.baseVersionId), "warning"); return; }
     const counts = qualityCounts();
     const isRecheck = state.quality.status === "result";
     const version = baseBidVersion() || latestBidVersion();
@@ -4371,7 +4410,7 @@
       const projectId = project.id || "BID-202601-001";
       const submittedAt = Date.now();
       const version = qualityBidVersion();
-      if (!version) {
+      if (!version || versionApi.editReason(project, version.id) || version.check.status !== "passed" || state.quality.status !== "complete" || state.versionDirty || state.dirty) {
         toast("未找到可提交的标书版本", "warning", one("#confirmSubmitManualReview"));
         return;
       }
@@ -4380,18 +4419,16 @@
         versionId: version.id,
         version: version.number,
         submittedAt: submittedAt,
-        submittedBy: project.owner || "李明远",
+        submittedBy: versionApi.operator(),
         returnReason: ""
       };
       safeStorageSet("biddingManualQualityReview:v1:" + projectId, JSON.stringify(manualReviewState));
       if (versionApi) {
-        versionApi.update(project, version.id, {
-          review: Object.assign({}, version.review || {}, {
+        versionApi.recordReview(project, version.id, "提交审核", {
             status: "pending",
             submittedAt: submittedAt,
-            submittedBy: project.owner || "李明远",
+            submittedBy: versionApi.operator(),
             returnReason: ""
-          })
         });
         refreshBidVersions();
       }
@@ -4399,7 +4436,7 @@
         stage: "质量审核",
         stageDetail: version.number + " 技术标、商务标送审版本待人工审核",
         progress: 92,
-        status: project.status === "archived" ? "archived" : "ongoing"
+        status: "ongoing"
       });
       if (window.projectPrototype) window.projectPrototype.closeLayers();
       window.location.href = "project-quality.html?id=" + encodeURIComponent(reviewProject.id || "BID-202601-001");
@@ -4450,6 +4487,7 @@
   bindAiPanelResize();
   bindEvents();
   updateQualityReviewUI();
+  setEditorQualityLocked(false);
   if (state.writingGeneration.status === "generating" && state.quality.status === "idle") {
     setEditorQualityLocked(true, "投标文件生成中");
     setTaskDetailsOpen(true);

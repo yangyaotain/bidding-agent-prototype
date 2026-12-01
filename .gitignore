@@ -3,3 +3,7 @@ Thumbs.db
 *.log
 .idea/
 .vscode/
+
+# Local requirement exports and browser evidence are not website assets.
+outputs/
+work/

@@ -47,7 +47,7 @@
   }
 
   function userMatches(user) {
-    const query = (document.getElementById("userSearch").value || "").trim().toLowerCase();
+    const query = window.BiddingQuery.value("userSearch").trim().toLowerCase();
     const status = document.getElementById("userStatusFilter").value;
     const searchable = [user.name, user.account, user.phone, user.email, user.remark].join(" ").toLowerCase();
     return (!query || searchable.indexOf(query) !== -1) && (status === "all" || user.status === status);
@@ -376,8 +376,7 @@
     document.getElementById("confirmUserAction").addEventListener("click", confirmUserAction);
     document.getElementById("copyTemporaryPassword").addEventListener("click", copyTemporaryPassword);
     document.getElementById("closeAdminNotice").addEventListener("click", function () { document.getElementById("adminNotice").classList.add("hidden"); });
-    document.getElementById("userSearch").addEventListener("input", renderUsers);
-    document.getElementById("userStatusFilter").addEventListener("change", renderUsers);
+    window.BiddingQuery.bind("userSearch", ["userStatusFilter"], renderUsers, "resetUserFilters");
     document.getElementById("resetUserFilters").addEventListener("click", function () {
       document.getElementById("userSearch").value = "";
       document.getElementById("userStatusFilter").value = "all";
