@@ -61,7 +61,7 @@
     return [
       { id: "S1", name: "华润守正采购交易平台", url: "https://www.szecp.com.cn/index.html", exampleUrl: "https://www.szecp.com.cn/index.html", type: "企业采购", column: "公开招标 / 更正公告", status: "ready", enabled: true, checked: "", lastSuccess: "", error: "尚无采集记录" },
       { id: "S2", name: "深圳政府采购智慧平台", url: "http://zfcg.szggzy.com:8081/", exampleUrl: "http://zfcg.szggzy.com:8081/gsgg/002001/002001002/002001002001/20261016/9d3a7238-30e1-4a5f-a35c-74144e7bbcac.html", type: "政府采购", column: "公开招标 / 更正公告", status: "ready", enabled: true, checked: "", lastSuccess: "", error: "尚无采集记录" },
-      { id: "S3", name: "知了标讯", url: "https://www.zhiliaobiaoxun.com/", exampleUrl: "https://www.zhiliaobiaoxun.com/content/605730284/b1/1CDF8D03C3BED4937E4604004B59B6DA44EE2D8E?sk=1CDF8D03C3BED4937E4604004B59B6DA44EE2D8E&from=skill", type: "标讯聚合", column: "公开招标信息 / 关联更新", status: "ready", enabled: true, checked: "", lastSuccess: "", error: "公告信息须回溯原始发布方核验。" }
+      { id: "S3", name: "知了标讯", url: "https://www.zhiliaobiaoxun.com/", exampleUrl: "https://www.zhiliaobiaoxun.com/content/605730284/b1/1CDF8D03C3BED4937E4604004B59B6DA44EE2D8E?sk=1CDF8D03C3BED4937E4604004B59B6DA44EE2D8E&from=skill", type: "标讯聚合", column: "公开招标信息 / 关联更新", status: "ready", enabled: true, checked: "", lastSuccess: "", error: "公告信息须回溯原始发布方核验。", accessMode: "login", loginMethod: "password", loginAccount: "bidding.team", passwordSet: true, credentialRevision: 1, loginState: "active", lastLogin: stamp(Date.now() - 3 * 3600000), loginExpiresAt: Date.now() - 3600000 }
     ];
   }
   let storage = null;
@@ -87,7 +87,7 @@
     const opportunities = [
       opportunity("OP001", "某市公共数据治理与共享平台建设项目", "某市政务数据管理中心", "广东", 680, "R1", { summary: "建设数据目录、数据质量、数据共享交换和运营管理能力，完成存量数据治理及接口接入。", factors: [1, 1, 1, 1, .5], files: [{ name: "数据治理与共享平台采购文件.pdf", size: "2.6 MB", kind: "demo", main: true }], risks: ["采购文件要求驻场实施，需确认服务团队安排。"], requiresConfirmation: true }),
       opportunity("OP002", "某区政务应用系统年度运维服务项目", "某区政务服务中心", "广东", 120, "R1", { summary: "提供软件运维、监控巡检、故障响应、数据备份及服务报告。", factors: [1, .5, 1, 1, 1], unknown: [0, 10, 0, 0, 0], risks: ["项目经理近三个月社保证明尚未在资料库核验。"], review: "pending" }),
-      opportunity("OP003", "某集团智能体应用与知识服务平台建设", "某产业投资集团", "江苏", 360, "R3", { summary: "建设 AI应用、智能体编排、知识检索和内部服务助手，包含数据接入及部署实施。", factors: [1, 1, 1, .5, 1], review: "approved", approvedRevision: 1, acquired: true, files: [{ name: "智能体应用采购文件.pdf", size: "1.8 MB", kind: "demo", main: true }], history: [{ action: "确认投标", note: "已确认需求匹配，主招标文件已获取，建议进入投标准备。", user: "李明远", at: stamp(), revision: 1 }] }),
+      opportunity("OP003", "某集团智能体应用与知识服务平台建设", "某产业投资集团", "江苏", 360, "R3", { summary: "建设 AI应用、智能体编排、知识检索和内部服务助手，包含数据接入及部署实施。", factors: [1, 1, 1, .5, 1], review: "approved", approvedRevision: 1, acquired: true, attachmentSequence: true, attachmentUpdateStep: 0, files: [{ name: "智能体应用采购文件.pdf", size: "1.8 MB", kind: "demo", main: true, version: 1 }], history: [{ action: "确认投标", note: "已确认需求匹配，主招标文件已获取，建议进入投标准备。", user: "李明远", at: stamp(), revision: 1 }] }),
       opportunity("OP004", "某市数据资源目录升级与质量治理服务", "某市大数据中心", "四川", 220, "R1", { summary: "升级数据目录，开展数据治理、质量规则配置与质量问题闭环。", acquisitionEnd: dateAt(-1), registrationEnd: dateAt(-1, "12:00"), deadline: dateAt(2, "09:30"), opening: dateAt(2, "09:30"), factors: [1, .5, 1, .5, .5], risks: ["文件获取和报名已截止，请关注公告参与条件；投标将在两天后截止。"], unknown: [0, 5, 0, 0, 0] }),
       opportunity("OP005", "某单位业务平台安全运维及改造项目", "某事业单位", "北京", 90, "R1", { summary: "开展软件运维、安全加固、平台接口改造与应急保障。", lifecycle: "paused", factors: [.5, .5, 1, .5, .5], risks: ["采购方已发布暂停公告，等待恢复采购。"], history: [{ action: "采购暂停", note: "采购计划调整，暂停期间保留机会，不能确认投标。", user: "系统", at: stamp(), revision: 1 }, { action: "采集入库", note: "暂停前初评 65 分，符合入库要求；当前采购暂停，保留当时初评结果。", user: "系统", at: dateAt(-1, "10:00"), revision: 1, score: 65 }], changes: [{ at: stamp(), title: "暂停采购", text: "采购计划调整，恢复时间另行通知。", revision: 1 }] }),
       opportunity("OP006", "某园区数据平台软件许可与配套服务", "某园区运营公司", "广东", 180, "R1", { summary: "采购数据平台软件及配套实施、培训和接口服务。", published: dateAt(-16, "09:00"), acquisitionStart: dateAt(-16, "09:00"), deadline: dateAt(-2, "09:30"), opening: dateAt(-2, "09:30"), acquisitionEnd: dateAt(-9), captured: dateAt(-15, "10:00"), verified: dateAt(-2, "10:00"), factors: [.5, .5, 1, 1, 0], review: "rejected", history: [{ action: "放弃机会", note: "已过投标截止时间，保留历史记录。", user: "周晓雯", at: dateAt(-2, "10:00"), revision: 1 }, { action: "采集入库", note: "初评 70 分，符合入库要求；投标截止后保留原初评与处理记录。", user: "系统", at: dateAt(-15, "10:00"), revision: 1, score: 70 }] })
@@ -934,6 +934,47 @@
       return source;
     });
   }
+  // This default notice has three independent attachment updates. They are consumed
+  // through the existing collection entry, without changing the announcement body,
+  // assessment or human decision. Real sources are not contacted by this prototype.
+  function applyAttachmentUpdate(next, profileId) {
+    if (profileId !== "S1") return null;
+    const item = next.opportunities.find(function (entry) { return entry.id === "OP003" && entry.attachmentSequence; });
+    if (!item) return null;
+    const step = Number(item.attachmentUpdateStep) || 0;
+    if (step >= 3) return null;
+    let title, description;
+    if (step === 0) {
+      const file = (item.files || []).find(function (entry) { return entry.main; });
+      if (!file) return null;
+      file.version = Number(file.version || 1) + 1;
+      file.size = "1.9 MB";
+      title = "采购附件版本更新";
+      description = file.name + " 更新为 V" + file.version + "；公告正文与原确认决定保持。";
+    } else if (step === 1) {
+      const file = (item.files || []).find(function (entry) { return entry.main; });
+      if (!file) return null;
+      item.files = item.files.filter(function (entry) { return entry !== file; });
+      title = "采购附件撤回";
+      description = file.name + " 已撤回，需重新取得有效主招标文件；原确认决定保持。";
+    } else {
+      const additions = [
+        { id: "OP003-FILE-3", name: "智能体应用采购文件（修订版）.pdf", size: "2.1 MB", kind: "demo", main: true, version: 3, previewText: "智能体应用与知识服务平台采购文件修订版。采购范围包括数据接入、知识检索、智能体编排、部署实施及交付培训；以本版文件的具体条款为准。" },
+        { id: "OP003-COMMITMENT-1", name: "补充服务承诺.docx", size: "186 KB", kind: "demo", main: false, version: 1, previewText: "服务响应与交付承诺补充说明。具体义务以招标文件及经确认的投标响应为准，量化指标及关键承诺须由负责人复核。" }
+      ];
+      item.files = (item.files || []).filter(function (entry) { return !additions.some(function (file) { return file.name === entry.name; }); }).concat(additions);
+      title = "采购附件补发";
+      description = "补发修订版主文件和补充服务承诺，转入项目时请核对文件版本及同名补传文件；原确认决定保持。";
+    }
+    item.attachmentUpdateStep = step + 1;
+    item.attachmentUpdatedAt = stamp();
+    item.changes.unshift({ at: item.attachmentUpdatedAt, title: title, text: description, revision: item.revision });
+    log(item, "公告附件更新", description);
+    const project = next.projects.find(function (entry) { return entry.opportunityId === item.id; });
+    if (project) project.opportunityChange = description;
+    return { item: item, description: description };
+  }
+
   function collect(sourceOnly, ruleIds, execution) {
     return change(function (next) {
       const run = { id: "RUN-" + Date.now(), at: stamp(), trigger: ruleIds ? "计划采集" : sourceOnly ? "单个来源采集" : "手动采集", rows: [], results: [], retrySource: sourceOnly || "", newCount: 0, updated: 0, duplicate: 0, excluded: 0, failed: 0 };
@@ -976,6 +1017,12 @@
         }
         const profileId = source.profileId || source.id;
         const pool = next.candidates.filter(function (item) { return item.sourceIds.includes(profileId); });
+        const attachmentUpdate = applyAttachmentUpdate(next, profileId);
+        if (attachmentUpdate) {
+          collectedNotices.add(attachmentUpdate.item.id);
+          run.updated += 1;
+          record(attachmentUpdate.item, "updated", "附件更新", attachmentUpdate.description, null, attachmentUpdate.item.id, "本次仅更新公告附件，未重新初评，原人工决定保留。");
+        }
         pool.forEach(function (candidate) {
           if (!sourceRow.ok) return;
           if (sourceAccess(source).reason) {
