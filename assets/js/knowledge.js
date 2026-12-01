@@ -169,7 +169,7 @@
       : rowActions(item);
     return [
       '<tr data-knowledge-row="' + escapeHtml(item.id) + '">',
-      '<td><div class="knowledge-name-cell">' + (isPerson ? '<span class="knowledge-file-icon person">' + icons.person + '</span>' : fileIconMarkup(item.file)) + '<div><button class="knowledge-name-button" type="button" data-knowledge-action="' + (isPerson ? 'person-detail' : 'detail') + '" data-knowledge-id="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + '</button><span>' + escapeHtml(item.file || item.id) + '</span></div></div></td>',
+      '<td><div class="knowledge-name-cell">' + (isPerson ? '<span class="knowledge-file-icon person">' + icons.person + '</span>' : fileIconMarkup(item.file)) + '<div><button class="knowledge-name-button" type="button" data-knowledge-action="' + (isPerson ? 'person-detail' : 'detail') + '" data-knowledge-id="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + '</button><span>' + escapeHtml((item.file || item.id) + (item.sourceProjectId && item.version ? ' · ' + item.version : '')) + '</span></div></div></td>',
       '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(categoryTitle) + '</strong><span>' + escapeHtml(categoryNote) + '</span></div></td>',
       '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(item.summary || item.description || "AI 正在生成内容摘要") + '</strong><span>' + escapeHtml(typeTags) + '</span></div></td>',
       '<td><div class="knowledge-cell-stack"><span class="status-tag ' + status.tone + '">' + status.label + '</span><small>' + escapeHtml(status.note) + '</small></div></td>',

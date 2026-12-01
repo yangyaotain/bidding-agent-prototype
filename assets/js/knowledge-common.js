@@ -458,7 +458,7 @@
     const isPersonRecord = item.category === "people-record";
     const validityValues = assetValidityValues(item);
     const validity = processing || isPersonRecord && item.recordType !== "certificate" ? { applicable: false, tone: "gray", label: "-", dateText: "" } : validityInfo({ validityMode: validityValues.mode, validityStartDate: validityValues.startDate, validityDueDate: validityValues.dueDate });
-    const businessFields = processing ? [] : isPersonRecord ? personRecordDetailFields(item) : item.category === "certificates" ? [["证书编号", item.number], ["发证机构", item.issuer]].filter(function (field) { return field[1]; }) : [];
+    const businessFields = processing ? [] : isPersonRecord ? personRecordDetailFields(item) : item.category === "certificates" ? [["证书编号", item.number], ["发证机构", item.issuer]].filter(function (field) { return field[1]; }) : item.category === "history" && item.sourceProjectId ? [["来源项目编号", item.sourceProjectId], ["正式交付版本", item.version]].filter(function (field) { return field[1]; }) : [];
     setText("detailCategory", detailCategoryLabel(item));
     setText("detailTitle", item.name);
     setText("detailCode", item.id || "资料编号待生成");
@@ -499,7 +499,7 @@
     actionButton.className = (archived ? "danger-btn" : "primary-btn") + (item.detailReadOnly || processing ? " hidden" : "");
     document.getElementById("detailActionIcon").innerHTML = archived ? icons.trash : icons.edit;
     document.getElementById("detailActionText").textContent = archived ? "删除资料" : "编辑资料";
-    setText("detailBusinessTitle", isPersonRecord ? { certificate: "证书信息", experience: "项目经历信息", material: "证明材料信息" }[item.recordType] : "证书信息");
+    setText("detailBusinessTitle", isPersonRecord ? { certificate: "证书信息", experience: "项目经历信息", material: "证明材料信息" }[item.recordType] : item.category === "history" ? "归档来源" : "证书信息");
     document.getElementById("detailBusinessFields").innerHTML = businessFields.map(function (field) { return '<div' + (field[0] === "主要工作" ? ' class="knowledge-detail-full"' : '') + '><span>' + escapeHtml(field[0]) + '</span><strong>' + escapeHtml(field[1] || "未填写") + '</strong></div>'; }).join("");
     document.getElementById("detailBusinessSection").classList.toggle("hidden", !businessFields.length);
     const tags = item.tags || [];
