@@ -355,7 +355,7 @@
       name: file.name,
       size: sizeMatch ? sizeMatch[0] : "—",
       context: scope === "result" ? "投标台账结果佐证" : "投标台账归档文件",
-      projectId: scope === "archive" && file.versionId ? currentRecord.id : "", versionId: file.versionId || ""
+      projectId: scope === "archive" && file.versionId ? currentRecord.id : "", versionId: file.versionId || "", archiveBatchId: scope === "archive" ? activeBatchId : ""
     });
   }
 
@@ -818,7 +818,7 @@
     if (scope === "archive" && file.versionId && /技术标|商务标/.test(file.name)) {
       const project = window.BiddingProjectStore.get(currentRecord.id) || window.BiddingProjectStore.getArchived(currentRecord.id) || archiveRecord().project;
       const version = (archiveRecord().archiveVersions || []).find(function (v) { return v.id === file.versionId; });
-      if (project && version && window.BiddingBidVersions.loadSnapshot(project, version.id, file.name.includes("技术标") ? "technical" : "business")) {
+      if (project && version && (version.snapshots || window.BiddingBidVersions.loadSnapshot(project, version.id, file.name.includes("技术标") ? "technical" : "business"))) {
         const format = /\.pdf$/i.test(file.name) ? "pdf" : "docx";
         window.BiddingProjectExport.download(window.BiddingProjectExport.file(project, version, file.name.includes("技术标") ? "technical" : "business", format), file.name, format === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
         showDownloadNotice("已开始浏览器下载：" + file.name); return;

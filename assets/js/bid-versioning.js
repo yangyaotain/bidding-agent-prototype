@@ -150,15 +150,14 @@
     return (window.AppCurrentUser || {}).name || "李明远";
   }
 
-  // A version that has entered review is a snapshot, including after return.
+  // Version numbers change only on explicit save-as; completed evidence stays in its own snapshot.
   function editReason(project, versionId) {
     const versions = load(project);
     const version = find(versions, versionId);
     if (!version) return "标书版本不存在";
-    if (version.archiveStatus === "archived" || version.isDeliveryVersion) return "正式交付及归档版本只读，请基于此版本编制新版本";
-    if (version.check.status === "checking") return "当前版本正在智能检查，请等待检查完成";
-    if (["pending", "approved", "returned"].includes(version.review.status)) return "送审版本只读，请基于此版本编制新版本";
-    if (latest(versions).id !== version.id) return "历史版本只读，请基于此版本编制新版本";
+    const running = forkReason(project);
+    if (running) return running;
+    if (version.archiveStatus === "archived" || version.isDeliveryVersion || version.review.status === "approved") return "审核通过及归档成果只读，请先在交付归档退回修改";
     return "";
   }
 
@@ -186,33 +185,69 @@
     const lastRound = load(project).reduce(function (max, entry) { return Math.max(max, ...reviewHistory(entry).map(function (e) { return e.round || 1; })); }, 0);
     const submitted = history.filter(function (e) { return e.action === "提交审核"; }).pop();
     const round = action === "提交审核" ? lastRound + 1 : submitted ? submitted.round : Math.max(1, lastRound);
-    history.push({ action: action, at: Date.now(), by: operator(), reason: reason || "", round: round });
-    return update(project, version.id, { review: Object.assign({}, version.review, patch || {}), reviewHistory: history });
+    history.push({ action: action, at: Date.now(), by: operator(), reason: reason || "", round: round,
+      check: Object.assign({}, version.check), snapshots: {
+        technical: loadSnapshot(project, version.id, "technical"),
+        business: loadSnapshot(project, version.id, "business")
+      } });
+    const updated = update(project, version.id, { review: Object.assign({}, version.review, patch || {}), reviewHistory: history });
+    if (updated && action === "提交审核") resetDelivery(project);
+    return updated;
   }
 
   function startRevision(project, versionId, reason, source, snapshots) {
     const before = load(project);
     const version = find(before, versionId);
-    if (!version) return { saved: false };
+    if (!version || !snapshots || !Array.isArray(snapshots.technical) || !Array.isArray(snapshots.business)) return { saved: false };
+    if (source === "quality" ? version.review.status !== "pending" : version.review.status !== "approved" || forkReason(project)) return { saved: false };
     const now = Date.now();
+    for (const id of ["technical", "business"]) {
+      if (!loadSnapshot(project, version.id, id) && !safeSet(snapshotStorageKey(project, version.id, id), JSON.stringify({ pages: snapshots[id], savedAt: now }))) return { saved: false };
+    }
     recordReview(project, version.id, source === "delivery" ? "交付退回" : "审核退回",
-      source === "delivery" ? {} : { status: "returned", returnedAt: now, returnedBy: operator(), returnReason: reason }, reason);
-    const result = create(project, { basedOnVersionId: version.id, note: "基于 " + version.number + " 退回修改：" + reason, snapshots: snapshots });
+      { status: "returned", returnedAt: now, returnedBy: operator(), returnReason: reason }, reason);
+    const qualityState = { status: "idle", batch: 0, score: 0, startedAt: 0, issues: {}, versionId: version.id, versionNumber: version.number };
+    const revised = update(project, version.id, {
+      archiveStatus: "not_archived", isDeliveryVersion: false,
+      check: { status: "not_checked", batch: 0, score: 0, updatedAt: now }, qualityState: qualityState
+    });
+    const result = { saved: Boolean(revised && setDraftBase(project, version.id)), version: revised, versions: load(project) };
     if (!result.saved) { save(project, before); return result; }
     ["technical", "business"].forEach(function (id) {
       if (!loadSnapshot(project, version.id, id)) safeSet(snapshotStorageKey(project, version.id, id), JSON.stringify({ pages: snapshots[id], savedAt: now }));
       safeSet("biddingWordFlow:v1:" + projectId(project) + ":" + id, JSON.stringify({ pages: snapshots[id], savedAt: now }));
     });
-    safeSet("biddingQualityReview:v2:" + projectId(project), JSON.stringify({ status: "idle", batch: 0, score: 0, startedAt: 0, issues: {}, versionId: result.version.id, versionNumber: result.version.number }));
+    safeSet("biddingQualityReview:v2:" + projectId(project), JSON.stringify(qualityState));
     safeSet("biddingManualQualityReview:v1:" + projectId(project), JSON.stringify({ status: "returned", versionId: version.id, version: version.number, returnReason: reason, returnedAt: now, returnedBy: operator(), returnSource: source }));
+    resetDelivery(project);
+    window.BiddingProjectStore.save(projectId(project), { stage: "标书编制", stageDetail: result.version.number + " 待修改并重新智能检查", status: "ongoing", progress: 88 });
+    return result;
+  }
+
+  function resetDelivery(project) {
     const key = "delivery:v1:" + projectId(project);
     const delivery = window.BiddingDemoSession.bindModel(key, { knowledge: [], complete: false });
     delivery.complete = false;
     delivery.knowledge = [];
     delivery.versionId = "";
     window.BiddingDemoSession.saveModel(key, delivery);
-    window.BiddingProjectStore.save(projectId(project), { stage: "标书编制", stageDetail: result.version.number + " 待修改并重新智能检查", status: "ongoing", progress: 88 });
-    return result;
+  }
+
+  function selectForEditing(project, versionId) {
+    if (editReason(project, versionId)) return false;
+    const snapshots = {};
+    for (const id of ["technical", "business"]) {
+      snapshots[id] = loadSnapshot(project, versionId, id);
+      if (!snapshots[id]) return false;
+    }
+    const storage = window.BiddingDemoSession.sessionStorage;
+    const writes = [draftStorageKey(project), "biddingWordFlow:v1:" + projectId(project) + ":technical", "biddingWordFlow:v1:" + projectId(project) + ":business"];
+    const previous = writes.map(function (key) { return storage.getItem(key); });
+    if (setDraftBase(project, versionId) && ["technical", "business"].every(function (id, index) {
+      return safeSet(writes[index + 1], JSON.stringify({ pages: snapshots[id], savedAt: Date.now() }));
+    })) return true;
+    writes.forEach(function (key, index) { if (previous[index] === null) storage.removeItem(key); else storage.setItem(key, previous[index]); });
+    return false;
   }
 
   function saveSnapshot(project, versionId, documentId, pages) {
@@ -222,7 +257,16 @@
     return safeSet(snapshotStorageKey(project, versionId, documentId), JSON.stringify({ pages: pages, savedAt: Date.now() }));
   }
 
-  function loadSnapshot(project, versionId, documentId) {
+  function loadSnapshot(project, versionId, documentId, archiveBatchId) {
+    if (archiveBatchId) {
+      try {
+        const records = JSON.parse(window.BiddingDemoSession.localStorage.getItem("biddingLedgerRecords") || "[]");
+        const record = records.find(function (entry) { return entry.id === projectId(project); });
+        const batch = record && (record.archiveBatches || []).find(function (entry) { return entry.id === archiveBatchId; });
+        const version = batch && (batch.archiveVersions || []).find(function (entry) { return entry.id === versionId; });
+        if (version && version.snapshots) return version.snapshots[documentId] || null;
+      } catch (error) { return null; }
+    }
     const stored = safeGet(snapshotStorageKey(project, versionId, documentId));
     if (!stored) return null;
     try {
@@ -307,10 +351,7 @@
     const metadataSaved = save(project, versions);
     if (metadataSaved) {
       setDraftBase(project, version.id);
-      const deliveryKey = "delivery:v1:" + projectId(project);
-      const delivery = window.BiddingDemoSession.bindModel(deliveryKey, { knowledge: [], complete: false });
-      delivery.complete = false; delivery.knowledge = []; delivery.versionId = "";
-      window.BiddingDemoSession.saveModel(deliveryKey, delivery);
+      resetDelivery(project);
     }
     return { versions: versions, version: version, saved: metadataSaved, snapshotStored: snapshotStored };
   }
@@ -400,6 +441,7 @@
     reviewHistory: reviewHistory,
     recordReview: recordReview,
     startRevision: startRevision,
+    selectForEditing: selectForEditing,
     load: load,
     save: save,
     latest: latest,

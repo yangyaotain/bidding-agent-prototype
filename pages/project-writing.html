@@ -337,16 +337,16 @@
         <div><span>新版本号</span><strong id="nextBidVersionNumber">V1.0.5</strong><small>系统自动生成，不可修改</small></div>
         <div><span>版本内容</span><strong>技术标.docx · 73 页</strong><strong>商务标.docx · 23 页</strong></div>
       </div>
-      <label class="bid-version-note-field"><span>版本说明</span><textarea id="bidVersionNote" rows="3" maxlength="120" placeholder="例如：完成售后服务承诺与最终报价复核"></textarea><small>用于识别各次人工保存内容；审核退回后形成新版本时建议说明修改原因。</small></label>
+      <label class="bid-version-note-field"><span>版本说明</span><textarea id="bidVersionNote" rows="3" maxlength="120" placeholder="填写本次另存版本的修改内容"></textarea><small>确认后生成新的技术标与商务标联合版本；日常编辑和保存保持原版本号。</small></label>
       <div class="info-alert"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg><div><strong>另存后切换为新版本</strong><span>新版本成为当前编辑版本，已有历史版本和检查记录不会被覆盖。</span></div></div>
     </div>
     <footer class="layer-footer"><button class="ghost-btn" type="button" data-close-layer><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></span><span>取消</span></button><button class="primary-btn" id="confirmSaveBidVersion" type="button"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/><path d="M5 4h12l2 2v14H5z"/></svg></span><span>确认另存为版本</span></button></footer>
   </section>
 
   <section class="prototype-modal bid-version-history-modal" id="bidVersionHistoryModal" aria-hidden="true" aria-label="标书版本记录">
-    <header class="layer-head"><div><h3>标书版本记录</h3><p>查看每次人工保存、智能检查、人工审核和正式交付状态。</p></div><button class="layer-close" type="button" data-close-layer aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+    <header class="layer-head"><div><h3>标书版本记录</h3><p>查看各标书版本的保存、智能检查、人工审核和正式交付状态。</p></div><button class="layer-close" type="button" data-close-layer aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
     <div class="layer-body">
-      <div class="bid-version-history-summary"><div><span>当前版本</span><strong id="bidVersionHistoryCurrent">V1.0.4</strong></div><div><span>版本数量</span><strong id="bidVersionHistoryCount">4 个</strong></div><small>当前草稿可保存和检查；历史及送审成果只读，基于历史编制将创建新版本。</small></div>
+      <div class="bid-version-history-summary"><div><span>当前版本</span><strong id="bidVersionHistoryCurrent">V1.0.4</strong></div><div><span>版本数量</span><strong id="bidVersionHistoryCount">4 个</strong></div><small>编辑和保存保持原版本号；只有另存为版本才生成新版本。检查及审核进行中不可编辑，通过或归档成果需先退回修改。</small></div>
       <div class="bid-version-history-list" id="bidVersionHistoryList"></div>
     </div>
     <footer class="layer-footer"><button class="secondary-btn" type="button" data-close-layer><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></span><span>关闭</span></button></footer>

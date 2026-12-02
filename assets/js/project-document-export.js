@@ -54,7 +54,7 @@
     return encode(body);
   }
   function contents(project, version, id) {
-    const snapshot = window.BiddingBidVersions.loadSnapshot(project, version.id, id);
+    const snapshot = version.snapshots && version.snapshots[id] || window.BiddingBidVersions.loadSnapshot(project, version.id, id);
     const documents = project.workspaceProfile ? window.ProjectWorkspaceData.documents(project) : window.BidDocumentFlowData;
     return snapshot || documents[id].pages.map(function (page) { return page.html; });
   }

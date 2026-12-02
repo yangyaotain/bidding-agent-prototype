@@ -280,12 +280,12 @@
   }
 
   function defaultQualityState() {
-    const stage = String(project.stage || "");
-    const stageDetail = String(project.stageDetail || "");
-    const currentVersion = latestBidVersion();
+    const currentVersion = baseBidVersion();
     const versionState = { versionId: currentVersion ? currentVersion.id : "", versionNumber: currentVersion ? currentVersion.number : "" };
-    if (stage.indexOf("质量审核") !== -1 || stage.indexOf("交付") !== -1) return Object.assign({ status: "complete", batch: 2, score: 98, startedAt: 0, reviewWillComplete: true, issues: baseIssueStatus("passed"), ignoredFrom: {} }, versionState);
-    if (stageDetail.indexOf("智能检查") !== -1) return Object.assign({ status: "result", batch: 1, score: 82, startedAt: 0, reviewWillComplete: false, issues: baseIssueStatus("pending"), ignoredFrom: {} }, versionState);
+    if (currentVersion && currentVersion.qualityState) return JSON.parse(JSON.stringify(Object.assign({}, currentVersion.qualityState, versionState)));
+    const check = currentVersion ? currentVersion.check : {};
+    if (check.status === "passed") return Object.assign({ status: "complete", batch: check.batch || 1, score: check.score || 98, startedAt: 0, reviewWillComplete: true, issues: baseIssueStatus("passed"), ignoredFrom: {} }, versionState);
+    if (check.status === "result") return Object.assign({ status: "result", batch: check.batch || 1, score: check.score || 0, startedAt: 0, reviewWillComplete: false, issues: baseIssueStatus("pending"), ignoredFrom: {} }, versionState);
     return Object.assign({ status: "idle", batch: 0, score: 0, startedAt: 0, reviewWillComplete: false, issues: baseIssueStatus("pending"), ignoredFrom: {} }, versionState);
   }
 
@@ -295,6 +295,7 @@
     try {
       const parsed = JSON.parse(stored);
       if (!parsed || ["idle", "reviewing", "result", "complete"].indexOf(parsed.status) === -1) return defaultQualityState();
+      if (parsed.versionId !== state.baseVersionId) return defaultQualityState();
       parsed.issues = Object.assign(baseIssueStatus(parsed.status === "complete" ? "passed" : "pending"), parsed.issues || {});
       parsed.ignoredFrom = ignoredOriginsPreserving(parsed.issues, parsed.ignoredFrom);
       const currentVersion = versionApi ? versionApi.find(bidVersions, parsed.versionId || parsed.versionNumber) || latestBidVersion() : null;
@@ -308,6 +309,9 @@
 
   function saveQualityState() {
     safeStorageSet(qualityStorageKey, JSON.stringify(state.quality));
+    if (versionApi && state.quality && state.quality.versionId) {
+      versionApi.update(project, state.quality.versionId, { qualityState: JSON.parse(JSON.stringify(state.quality)) });
+    }
   }
 
   function formatReturnTime(value) {
@@ -326,7 +330,7 @@
     if (stored) {
       try { review = JSON.parse(stored); } catch (error) { review = null; }
     }
-    if (!review || review.status !== "returned" || !String(review.returnReason || "").trim()) {
+    if (!review || review.versionId !== state.baseVersionId || review.status !== "returned" || !String(review.returnReason || "").trim()) {
       notice.classList.add("hidden");
       return;
     }
@@ -455,15 +459,16 @@
         "<p>" + escapeHtml(version.note || "人工保存版本") + "</p>" +
         reviewEvents +
         '<div class="bid-version-lifecycle"><span class="' + ((version.check || {}).status === "passed" ? "green" : (version.check || {}).status === "result" ? "orange" : "") + '">' + escapeHtml(versionCheckLabel(version)) + '</span><span class="' + ((version.review || {}).status === "approved" ? "green" : ["pending", "returned"].indexOf((version.review || {}).status) !== -1 ? "orange" : "") + '">' + escapeHtml(versionReviewLabel(version)) + "</span></div>" +
-        '<div class="bid-version-history-actions"><button class="ghost-btn" type="button" data-version-preview="' + escapeHtml(version.id) + '" data-version-document="technical"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.5"/></svg></span><span>预览技术标</span></button><button class="ghost-btn" type="button" data-version-preview="' + escapeHtml(version.id) + '" data-version-document="business"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.5"/></svg></span><span>预览商务标</span></button><button class="secondary-btn" type="button" data-version-continue="' + escapeHtml(version.id) + '"' + (current ? " disabled" : "") + '><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></svg></span><span>' + (current ? "当前版本" : "基于此版本编制") + "</span></button></div>" +
+        '<div class="bid-version-history-actions"><button class="ghost-btn" type="button" data-version-preview="' + escapeHtml(version.id) + '" data-version-document="technical"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.5"/></svg></span><span>预览技术标</span></button><button class="ghost-btn" type="button" data-version-preview="' + escapeHtml(version.id) + '" data-version-document="business"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.5"/></svg></span><span>预览商务标</span></button><button class="secondary-btn" type="button" data-version-continue="' + escapeHtml(version.id) + '"' + (current ? " disabled" : "") + '><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></svg></span><span>' + (current ? "当前版本" : "编辑此版本") + "</span></button></div>" +
         "</article>";
     }).join("");
     all("[data-version-continue]", list).forEach(function (button) {
       const id = button.getAttribute("data-version-continue");
-      const reason = versionApi.forkReason(project);
-      button.disabled = Boolean(reason || (baseVersion && baseVersion.id === id && !versionApi.editReason(project, id)));
-      button.title = reason || "创建新版本并保留来源版本";
-      one("span:last-child", button).textContent = button.disabled && !reason ? "当前版本" : "基于此版本编制";
+      const current = baseVersion && baseVersion.id === id;
+      const reason = versionApi.editReason(project, id);
+      button.disabled = Boolean(reason || current);
+      button.title = reason || (current ? "当前编辑版本" : "打开此版本编辑，保存时版本号不变");
+      one("span:last-child", button).textContent = current ? "当前版本" : "编辑此版本";
     });
   }
 
@@ -499,6 +504,7 @@
     const note = String(noteField ? noteField.value : "").trim() || "基于当前内容另存技术标与商务标新版本。";
     const result = versionApi.create(project, {
       createdBy: versionApi.operator(),
+      basedOnVersionId: state.baseVersionId,
       note: note,
       snapshots: {
         technical: pagesForVersionSnapshot("technical"),
@@ -529,6 +535,8 @@
       versionNumber: result.version.number
     };
     saveQualityState();
+    saveProjectPatch({ stage: "标书编制", stageDetail: result.version.number + " 待智能检查", status: "ongoing", progress: 64 });
+    renderReviewReturnNotice();
     renderBidVersionContext();
     renderBidVersionHistory();
     updateQualityReviewUI();
@@ -541,36 +549,36 @@
 
   function continueFromBidVersion(versionId) {
     if (!versionApi) return;
-    if (versionApi.forkReason(project)) { toast(versionApi.forkReason(project), "warning"); return; }
-    if ((state.dirty || state.versionDirty) && !versionApi.editReason(project, state.baseVersionId) && !saveCurrentVersion(false)) {
+    const reason = versionApi.editReason(project, versionId);
+    if (reason) { toast(reason, "warning"); return; }
+    if (!versionApi.editReason(project, state.baseVersionId) && !saveCurrentVersion(false)) {
       toast("当前修改保存失败，请保存后再切换版本", "warning"); return;
     }
     refreshBidVersions();
     const version = versionApi.find(bidVersions, versionId);
     if (!version) return;
-    const snapshots = {};
-    ["technical", "business"].forEach(function (documentId) {
-      snapshots[documentId] = versionApi.loadSnapshot(project, version.id, documentId) ||
-        (data[documentId].pages || []).map(function (page) { return page.html; });
-    });
-    const result = versionApi.create(project, { basedOnVersionId: version.id, note: "基于 " + version.number + " 编制新版本。", snapshots: snapshots });
-    if (!result.saved) { toast("新版本创建失败，请重试", "warning"); return; }
-    ["technical", "business"].forEach(function (id) { safeStorageSet(storagePrefix + id, JSON.stringify({ pages: snapshots[id], savedAt: Date.now() })); });
-    state.baseVersionId = result.version.id;
+    versionApi.ensureSnapshots(project, data);
+    saveQualityState();
+    if (!versionApi.selectForEditing(project, version.id)) { toast("版本载入失败，请重试", "warning"); return; }
+    window.clearTimeout(state.saveTimer);
+    state.baseVersionId = version.id;
     state.versionDirty = false;
     state.dirty = false;
-    state.quality = { status: "idle", batch: 0, score: 0, startedAt: 0, issues: {}, versionId: result.version.id, versionNumber: result.version.number };
+    refreshBidVersions();
+    state.quality = defaultQualityState();
     saveQualityState();
-    saveProjectPatch({ stage: "标书编制", stageDetail: "基于 " + version.number + " 编制 " + result.version.number, status: "ongoing", progress: 64 });
+    state.focusedIssueId = "";
+    saveProjectPatch({ stage: "标书编制", stageDetail: version.number + " 编制中", status: "ongoing", progress: 64 });
+    renderReviewReturnNotice();
     renderDocument();
     validateAiChatDraft(state.aiChat);
     renderBidVersionContext();
     renderBidVersionHistory();
     updateQualityReviewUI();
     setEditorQualityLocked(false);
-    setSaveState("saved", "已创建 " + result.version.number + " · 来源 " + version.number);
+    setSaveState("saved", "当前版本 " + version.number + " 已保存");
     if (window.projectPrototype) window.projectPrototype.closeLayers();
-    toast("已基于 " + version.number + " 创建 " + result.version.number + "，原版本已保留", "success");
+    toast("已打开 " + version.number + "，修改将保存至此版本", "success");
   }
 
   function previewBidVersion(versionId, documentId) {
@@ -1608,7 +1616,7 @@
     });
     if (locked) {
       dismissAiSelection();
-      setSaveState("saving", versionLock ? "当前版本只读 · 可从版本历史创建新版本" : lockedLabel || "检查版本已锁定");
+      setSaveState("saving", versionLock || lockedLabel || "检查版本已锁定");
       for (const group of state.aiChatsByDocument.values()) {
         for (const chat of group.chats) {
           if (chat.run) completeAiRunDisplay(chat.run, true);
@@ -4472,6 +4480,7 @@
     });
   }
 
+  if (versionApi) versionApi.ensureSnapshots(project, data);
   state.writingGeneration = loadWritingGenerationState();
   state.quality = loadQualityState();
   if (writingGenerationOwnsTaskCard() && state.writingGeneration.requiresCurrentSave) {

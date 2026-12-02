@@ -144,7 +144,7 @@
       context: options.context,
       url: options.sourceUrl,
       page: options.page,
-      projectId: options.projectId, documentId: options.documentId, versionId: options.versionId
+      projectId: options.projectId, documentId: options.documentId, versionId: options.versionId, archiveBatchId: options.archiveBatchId
     };
     Object.keys(values).forEach(function (key) {
       if (values[key] !== undefined && values[key] !== null && String(values[key]).trim() !== "") query.set(key, values[key]);

@@ -64,8 +64,10 @@
 
   function defaultReviewState() {
     const delivered = String(project.stage || "").indexOf("交付") !== -1 || project.status === "archived";
+    const draft = versionApi && versionApi.find(bidVersions, versionApi.getDraftBase(project, bidVersions));
+    const status = delivered ? "approved" : "pending";
     const currentVersion = versionApi
-      ? bidVersions.find(function (version) { return version.review && version.review.status === (delivered ? "approved" : "pending"); }) || versionApi.latest(bidVersions)
+      ? [draft].concat(bidVersions).find(function (version) { return version && version.review.status === status; }) || versionApi.latest(bidVersions)
       : null;
     return {
       status: delivered ? "approved" : "pending",
@@ -246,7 +248,7 @@
     const snapshots = {};
     ["technical", "business"].forEach(function (id) { snapshots[id] = versionApi.loadSnapshot(project, state.review.versionId, id) || data[id].pages.map(function (page) { return page.html; }); });
     const result = versionApi.startRevision(project, state.review.versionId, reason, "quality", snapshots);
-    if (!result.saved) { if (window.showToast) window.showToast("退回版本创建失败，请重试", "warning"); return; }
+    if (!result.saved) { if (window.showToast) window.showToast("退回修改失败，请重试", "warning"); return; }
     const next = window.BiddingProjectStore.get(projectId);
     if (window.projectPrototype) window.projectPrototype.closeLayers();
     if (window.showToast) window.showToast("已退回标书编制");

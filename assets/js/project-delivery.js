@@ -25,6 +25,8 @@
 
   function selectedDeliveryVersion() {
     if (!versionApi) return null;
+    const current = versionApi.find(bidVersions, versionApi.getDraftBase(currentProject, bidVersions));
+    if (current && current.isDeliveryVersion && current.review.status === "approved") return current;
     return bidVersions.slice().reverse().find(function (version) { return version.isDeliveryVersion && version.review.status === "approved"; }) ||
       bidVersions.slice().reverse().find(function (version) { return version.review && version.review.status === "approved"; }) || null;
   }
@@ -58,7 +60,7 @@
     const snapshots = {};
     ["technical", "business"].forEach(function (id) { snapshots[id] = versionApi.loadSnapshot(currentProject, version.id, id) || documents[id].pages.map(function (page) { return page.html; }); });
     const result = versionApi.startRevision(currentProject, version.id, reason, "delivery", snapshots);
-    if (!result.saved) { toast("退回版本创建失败，请重试", "warning"); return; }
+    if (!result.saved) { toast("退回修改失败，请重试", "warning"); return; }
     const next = window.BiddingProjectStore.get(currentProject.id);
     if (window.projectPrototype) window.projectPrototype.closeLayers();
     toast("已从交付归档退回标书编制");
@@ -321,6 +323,7 @@
           check: version.check,
           review: version.review,
           reviewHistory: versionApi.reviewHistory(version),
+          snapshots: { technical: versionApi.loadSnapshot(currentProject, version.id, "technical"), business: versionApi.loadSnapshot(currentProject, version.id, "business") },
           isDeliveryVersion: Boolean(deliveryVersion && deliveryVersion.id === version.id),
           archiveStatus: version.archiveStatus
         };
@@ -337,8 +340,10 @@
     if (retainExisting && previous.knowledgeItems) baseRecord.knowledgeItems = previous.knowledgeItems;
     const batches = Array.isArray(previous.archiveBatches) ? previous.archiveBatches.slice() : [];
     if (!batches.length && previous.archiveVersion && !retainExisting) batches.push({ id: currentProject.id + "-ARCH-BASE", at: previous.archiveTime, operator: previous.archiveOperator, deliveryVersionId: previous.deliveryVersionId, archiveVersion: previous.archiveVersion, archiveVersions: previous.archiveVersions, archiveFiles: previous.archiveFiles, knowledgeItems: previous.knowledgeItems, project: Object.assign({}, currentProject) });
-    const batchId = currentProject.id + "-ARCH-" + (deliveryVersion ? deliveryVersion.id : "BASE");
-    if (!batches.some(function (batch) { return batch.id === batchId || batch.deliveryVersionId === baseRecord.deliveryVersionId && batch.deliveryVersionId; })) batches.push(Object.assign({}, baseRecord, { id: batchId, at: baseRecord.archiveTime, operator: baseRecord.archiveOperator, project: Object.assign({}, currentProject) }));
+    const submitted = deliveryVersion && versionApi.reviewHistory(deliveryVersion).filter(function (event) { return event.action === "提交审核"; }).pop();
+    const round = submitted ? submitted.round : 1;
+    const batchId = currentProject.id + "-ARCH-" + (deliveryVersion ? deliveryVersion.id : "BASE") + "-R" + round;
+    if (!batches.some(function (batch) { return batch.id === batchId; })) batches.push(Object.assign({}, baseRecord, { id: batchId, reviewRound: round, at: baseRecord.archiveTime, operator: baseRecord.archiveOperator, project: Object.assign({}, currentProject) }));
     const next = Object.assign({
       result: "pending",
       resultDate: "",

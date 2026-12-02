@@ -243,7 +243,11 @@ body.layer-open {
 
 .ledger-table .row-actions {
   gap: 5px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+.ledger-table .row-actions .ledger-action-btn {
+  flex: 0 0 auto;
 }
 
 .ledger-archive-batches { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
