@@ -31,6 +31,8 @@
   let sourceAccessSignature = "";
   let scheduleSignature = "";
   const configPageSize = 8;
+  ui.sourceDraft = "";
+  ui.sourceQuery = "";
   ui.page = positivePage(pageParams.get("listPage"));
   ui.filters = { query: pageParams.get("listQuery") || "", review: pageParams.get("listReview") || "", region: pageParams.get("listRegion") || "", source: pageParams.get("listSource") || "", sourceQuery: pageParams.get("listSourceQuery") || "", score: pageParams.get("listScore") || "" };
   ui.restoreListScroll = true;
@@ -651,15 +653,37 @@
     const message = source.checkError || source.error || "";
     return ["参考公告未能识别正文，请核对链接，或留空后重新检查。", "未能识别公告正文，请核对采集入口或参考公告链接。"].includes(message) ? "公告正文尚未确认，请重新检查来源。" : message;
   }
+  function filteredSources() {
+    const keyword = ui.sourceQuery.trim().toLowerCase();
+    return store.get().sources.filter(function (source) { return source.name.toLowerCase().includes(keyword); });
+  }
   function renderSources() {
-    const page = configurationPage(store.get().sources, "sourcePage", "sourcePage", "来源网站分页");
-    const available = store.get().sources.some(function (source) { return !sourceCollectionBlock(source); });
-    one("#opportunityContent").innerHTML = '<div class="op-panel-intro"><p>维护采集入口、来源检查和启停配置。</p><div class="op-filter-actions">' + button("新增来源", "source", "", "secondary-btn", "add", ui.busy) + button(ui.collectingSource === "all" ? "正在采集" : "全部采集", "collect", "", "primary-btn", "collect", ui.busy || !available, available ? "采集全部已启用、访问有效且检查通过的来源" : "没有可采集来源，请检查登录状态及来源配置") + '</div></div><div class="table-wrap"><table class="op-table op-source-table"><colgroup><col style="width:22%"/><col style="width:15%"/><col style="width:14%"/><col style="width:19%"/><col style="width:30%"/></colgroup><thead><tr><th>来源网站</th><th>采集入口 / 栏目</th><th>来源检查</th><th>最近采集情况</th><th>操作</th></tr></thead><tbody>' + page.items.map(function (source) {
+    const sources = store.get().sources;
+    const page = configurationPage(filteredSources(), "sourcePage", "sourcePage", "来源网站分页");
+    const available = sources.some(function (source) { return !sourceCollectionBlock(source); });
+    const toolbar = '<div class="op-panel-intro"><form id="opSourceFilters" class="op-filter-actions op-source-filters">' +
+      '<label class="search-box"><span class="visually-hidden">来源网站</span>' + svg("search") + '<input type="search" name="keyword" placeholder="搜索来源网站名称" value="' + esc(ui.sourceDraft) + '" autocomplete="off"/></label>' +
+      '<button type="submit" class="secondary-btn"><span class="btn-icon">' + svg("search") + '</span><span>查询</span></button>' +
+      button("重置", "sourceReset", "", "ghost-btn", "collect") + '</form><div class="op-filter-actions">' +
+      button("新增来源", "source", "", "secondary-btn", "add", ui.busy) +
+      button(ui.collectingSource === "all" ? "正在采集" : "全部采集", "collect", "", "primary-btn", "collect", ui.busy || !available, available ? "采集全部已启用、访问有效且检查通过的来源" : "没有可采集来源，请检查登录状态及来源配置") + '</div></div>';
+    const table = '<div class="table-wrap"><table class="op-table op-source-table"><colgroup><col style="width:20%"/><col style="width:15%"/><col style="width:14%"/><col style="width:17%"/><col style="width:34%"/></colgroup><thead><tr><th>来源网站</th><th>采集入口 / 栏目</th><th>来源检查</th><th>最近采集情况</th><th>操作</th></tr></thead><tbody>' + page.items.map(function (source) {
       const blocked = sourceCollectionBlock(source), checking = ui.checkingSource === source.id;
       const access = store.sourceAccess(source);
       const checked = source.checked ? (source.status === "pending" ? "上次检查：" : "最近检查：") + source.checked.slice(5) : "尚无检查记录";
-      return '<tr><td><strong>' + esc(source.name) + '</strong><small>' + esc(source.type + " · " + (source.enabled ? "已启用" : "已停用")) + '</small></td><td><strong>' + esc(source.column || "未填写栏目名称") + '</strong>' + sourceLinks(source) + '</td><td>' + tag(checking ? "检查中" : source.status === "ready" ? "检查通过" : source.status === "error" ? "检查失败" : "待检查", checking ? "blue" : source.status === "error" ? "red" : source.status === "ready" ? "green" : "orange") + '<small title="' + esc(source.checked ? "最近检查：" + source.checked + (source.status === "pending" ? "；配置已变更，需重新检查" : "") : checked) + '">' + esc(checked) + '</small><small class="op-source-truncate' + (access.state === "expired" ? ' op-source-access-expired' : '') + '" title="' + esc(access.reason || source.accessScope || access.label) + '">' + esc(access.label + (source.accessMode === "login" ? ' · 账号密码' : '')) + '</small>' + (source.status === "error" ? '<small class="op-source-truncate" title="' + esc(sourceCheckMessage(source)) + '">' + esc(sourceCheckMessage(source)) + '</small>' : '') + '</td><td>' + sourceCollectionView(source) + '</td><td><div class="op-table-actions op-source-row-actions">' + button(ui.collectingSource === source.id ? "正在采集" : "立即采集", "collectSource", source.id, "secondary-btn compact-btn op-source-collect", "collect", ui.busy || !!blocked, blocked || "采集此来源") + button("编辑", "source", source.id, "text-btn compact-btn", "edit", ui.busy) + button(checking ? "检查中" : source.accessMode === "login" && access.reason ? "登录检查" : "检查来源", "verify", source.id, "text-btn compact-btn", "check", ui.busy) + button(source.enabled ? "停用" : "启用", "toggleSource", source.id, "text-btn compact-btn", source.enabled ? "pause" : "play", ui.busy) + '</div></td></tr>';
-    }).join("") + '</tbody></table></div>' + page.footer;
+      return '<tr><td><strong>' + esc(source.name) + '</strong><small>' + esc(source.type + " · " + (source.enabled ? "已启用" : "已停用")) + '</small></td><td><strong>' + esc(source.column || "未填写栏目名称") + '</strong>' + sourceLinks(source) + '</td><td>' + tag(checking ? "检查中" : source.status === "ready" ? "检查通过" : source.status === "error" ? "检查失败" : "待检查", checking ? "blue" : source.status === "error" ? "red" : source.status === "ready" ? "green" : "orange") + '<small title="' + esc(source.checked ? "最近检查：" + source.checked + (source.status === "pending" ? "；配置已变更，需重新检查" : "") : checked) + '">' + esc(checked) + '</small><small class="op-source-truncate' + (access.state === "expired" ? ' op-source-access-expired' : '') + '" title="' + esc(access.reason || source.accessScope || access.label) + '">' + esc(access.label + (source.accessMode === "login" ? ' · 账号密码' : '')) + '</small>' + (source.status === "error" ? '<small class="op-source-truncate" title="' + esc(sourceCheckMessage(source)) + '">' + esc(sourceCheckMessage(source)) + '</small>' : '') + '</td><td>' + sourceCollectionView(source) + '</td><td><div class="op-table-actions op-source-row-actions">' + button(ui.collectingSource === source.id ? "正在采集" : "立即采集", "collectSource", source.id, "secondary-btn compact-btn op-source-collect", "collect", ui.busy || !!blocked, blocked || "采集此来源") + button("编辑", "source", source.id, "text-btn compact-btn", "edit", ui.busy) + button(checking ? "检查中" : source.accessMode === "login" && access.reason ? "登录检查" : "检查来源", "verify", source.id, "text-btn compact-btn", "check", ui.busy) + button(source.enabled ? "停用" : "启用", "toggleSource", source.id, "text-btn compact-btn", source.enabled ? "pause" : "play", ui.busy)
+        + (source.enabled === false ? button("删除", "deleteSource", source.id, "text-btn compact-btn danger-text", "trash", ui.busy) : "") + '</div></td></tr>';
+    }).join("") + '</tbody></table></div>';
+    const noResults = sources.length ? empty("未找到符合条件的来源网站", "请更换关键字或重置查询条件。") : empty("暂无来源网站", "请点击「新增来源」配置采集入口。");
+    one("#opportunityContent").innerHTML = toolbar + (page.items.length ? table + page.footer : noResults);
+    const form = one("#opSourceFilters");
+    form.addEventListener("input", function (event) { ui.sourceDraft = event.target.value; });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      ui.sourceDraft = ui.sourceQuery = form.elements.keyword.value;
+      ui.sourcePage = 1;
+      renderSources();
+    });
   }
   function sourceCollectionBlock(source) {
     if (!source) return "来源网站不存在。";
@@ -1186,7 +1210,10 @@
     }).join("");
     modal(id ? "编辑来源网站" : "新增来源网站", "填写实际采集入口，栏目名称按网站原有名称填写。", '<div class="op-form-grid">' + fields + '</div>' + sourceLoginFields(values), id ? "保存" : "保存并检查", function (data) {
       const result = store.saveSource(Object.fromEntries(data), id, expected);
-      if (!id) ui.sourcePage = Math.max(1, Math.ceil(store.get().sources.length / configPageSize));
+      if (!id) {
+        const index = filteredSources().findIndex(function (entry) { return entry.id === result.source.id; });
+        if (index >= 0) ui.sourcePage = Math.floor(index / configPageSize) + 1;
+      }
       close(); render();
       if (result.needsCheck) verifySource(result.source.id);
       else toast("来源信息已保存，原检查结果和采集记录保留。");
@@ -1282,7 +1309,7 @@
   function verifySource(id) {
     if (!isAdmin || ui.busy) return;
     const source = store.get().sources.find(function (entry) { return entry.id === id; });
-    if (!source) { toast("来源网站不存在，请刷新后查看。", "warning"); return; }
+    if (!source) { render(); toast("该来源网站已删除。", "warning"); return; }
     const expected = store.sourceConfig(source), labels = ["检查入口地址", "检查登录状态", "识别公告列表", "识别公告正文", "检查附件权限"];
     ui.busy = true; ui.checkingSource = id; render();
     const task = taskOpen("检查来源", taskContext([["来源", source.name], ["采集入口", source.collectionUrl]]), labels, "op-check-modal");
@@ -1307,12 +1334,38 @@
     }
     tick();
   }
+  function deleteSourceModal(id) {
+    if (!isAdmin || ui.busy) return;
+    const source = store.get().sources.find(function (entry) { return entry.id === id; });
+    if (!source || source.enabled !== false) return;
+    const expected = store.sourceEditContext(source);
+    const footer = button("取消", "close", "", "ghost-btn", "close") +
+      '<button type="submit" class="primary-btn project-action-confirm danger"><span class="btn-icon">' + svg("trash") + '</span><span>确认删除</span></button>';
+    modal("删除来源网站", "", '<div class="op-source-delete"><strong>确认删除“' + esc(source.name) + '”吗？</strong><p>删除后将移除该网站的采集配置，已采集的招标机会和历史采集记录仍然保留。</p></div>', "确认删除", function () {
+      try {
+        store.deleteSource(id, expected);
+      } catch (error) {
+        close(); render(); toast(error.message, "warning"); return;
+      }
+      close(); render(); toast("来源网站已删除。", "success");
+    }, footer, "op-source-delete-modal");
+  }
   function toggle(kind, id) {
     if (!isAdmin || ui.busy) return;
     const list = "sources";
     const target = store.get()[list].find(function (entry) { return entry.id === id; });
     if (!target) return;
-    modal((target.enabled ? "停用" : "启用") + "来源网站", target.name, '<p>已有机会和确认记录保留，后续采集按新的启停状态执行。</p>', "确认", function () { save(function (next) { const entry = next[list].find(function (item) { return item.id === id; }); entry.enabled = !entry.enabled; }); close(); render(); toast("配置已更新。"); });
+    modal((target.enabled ? "停用" : "启用") + "来源网站", target.name, '<p>已有机会和确认记录保留，后续采集按新的启停状态执行。</p>', "确认", function () {
+      const updated = save(function (next) {
+        const entry = next[list].find(function (item) { return item.id === id; });
+        if (!entry) return false;
+        entry.enabled = !target.enabled;
+        return true;
+      });
+      close(); render();
+      if (updated) toast("配置已更新。");
+      else toast("该来源网站已删除。", "warning");
+    });
   }
   function onAction(action, id) {
     if (action === "close") { close(); return; }
@@ -1343,6 +1396,7 @@
     }
     if (action === "page") { ui.page = Number(id); renderRows(); return; }
     if (action === "sourcePage") { ui.sourcePage = Number(id); renderSources(); return; }
+    if (action === "sourceReset") { ui.sourceDraft = ui.sourceQuery = ""; ui.sourcePage = 1; renderSources(); return; }
     if (action === "runPage") { ui.runPage = Number(id); renderRuns(true); return; }
     if (action === "runQuery") { queryRuns(); return; }
     if (action === "runReset") { ui.runFilters = { source: "", result: "", from: "", to: "" }; ui.runPage = 1; renderRuns(); return; }
@@ -1352,6 +1406,7 @@
     if (action === "source") sourceModal(id);
     if (action === "verify") verifySource(id);
     if (action === "toggleSource") toggle("source", id);
+    if (action === "deleteSource") deleteSourceModal(id);
     if (action === "collect" && isAdmin) collect();
     if (action === "collectSource" && isAdmin) collect(id);
     if (action === "file") openOpportunityFile(id);

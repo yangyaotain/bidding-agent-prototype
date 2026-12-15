@@ -60,7 +60,7 @@
   function presetSources() {
     return [
       { id: "S1", name: "华润守正采购交易平台", url: "https://www.szecp.com.cn/index.html", exampleUrl: "https://www.szecp.com.cn/index.html", type: "企业采购", column: "公开招标 / 更正公告", status: "ready", enabled: true, checked: "", lastSuccess: "", error: "尚无采集记录" },
-      { id: "S2", name: "深圳政府采购智慧平台", url: "http://zfcg.szggzy.com:8081/", exampleUrl: "http://zfcg.szggzy.com:8081/gsgg/002001/002001002/002001002001/20261016/9d3a7238-30e1-4a5f-a35c-74144e7bbcac.html", type: "政府采购", column: "公开招标 / 更正公告", status: "ready", enabled: true, checked: "", lastSuccess: "", error: "尚无采集记录" },
+      { id: "S2", name: "深圳政府采购智慧平台", url: "http://zfcg.szggzy.com:8081/", exampleUrl: "http://zfcg.szggzy.com:8081/gsgg/002001/002001002/002001002001/20261016/9d3a7238-30e1-4a5f-a35c-74144e7bbcac.html", type: "政府采购", column: "公开招标 / 更正公告", status: "ready", enabled: false, checked: "", lastSuccess: "", error: "尚无采集记录" },
       { id: "S3", name: "知了标讯", url: "https://www.zhiliaobiaoxun.com/", exampleUrl: "https://www.zhiliaobiaoxun.com/content/605730284/b1/1CDF8D03C3BED4937E4604004B59B6DA44EE2D8E?sk=1CDF8D03C3BED4937E4604004B59B6DA44EE2D8E&from=skill", type: "标讯聚合", column: "公开招标信息 / 关联更新", status: "ready", enabled: true, checked: "", lastSuccess: "", error: "公告信息须回溯原始发布方核验。", accessMode: "login", loginMethod: "password", loginAccount: "bidding.team", passwordSet: true, credentialRevision: 1, loginState: "active", lastLogin: stamp(Date.now() - 3 * 3600000), loginExpiresAt: Date.now() - 3600000 }
     ];
   }
@@ -855,7 +855,7 @@
   function saveSource(input, id, expected) {
     return change(function (next) {
       const previous = id ? next.sources.find(function (source) { return source.id === id; }) : null;
-      if (id && !previous) throw new Error("来源网站不存在，请刷新后查看。");
+      if (id && !previous) throw new Error("该来源网站已删除，无法保存修改。");
       if (id && expected != null && expected !== sourceEditContext(previous)) {
         const error = new Error("来源配置已在其他页面更新，请载入最新配置后核对再保存。当前输入已保留。");
         error.code = "OP_SOURCE_CONTEXT_CHANGED";
@@ -895,10 +895,31 @@
       return { source: updated, needsCheck: changed };
     });
   }
+  function deleteSource(id, expected) {
+    return change(function (next) {
+      const index = next.sources.findIndex(function (entry) { return entry.id === id; });
+      const source = next.sources[index];
+      if (!source) throw new Error("该来源网站已删除。");
+      if (source.enabled !== false) throw new Error("只能删除已停用的来源网站。");
+      if (expected !== sourceEditContext(source)) throw new Error("来源配置已更新，请重新核对后再删除。");
+      // 旧机会可能没有对应的采集记录，保留其来源名称和入口。
+      const recorded = next.runs.some(function (run) {
+        return (run.rows || []).some(function (row) { return (row.sourceId || row.id) === id && row.sourceSnapshot && row.sourceSnapshot.name; });
+      });
+      if (!recorded) next.opportunities.forEach(function (item) {
+        if (item.sourceIds[0] !== id) return;
+        const snapshots = item.sourceSnapshots || (item.sourceSnapshots = {});
+        if (Array.isArray(snapshots)) {
+          if (!snapshots.some(function (entry) { return entry.id === id; })) snapshots.push(collectionSourceSnapshot(source));
+        } else if (!snapshots[id]) snapshots[id] = collectionSourceSnapshot(source);
+      });
+      next.sources.splice(index, 1);
+    });
+  }
   function checkSource(id, expectedConfig) {
     return change(function (next) {
       const source = next.sources.find(function (entry) { return entry.id === id; });
-      if (!source) throw new Error("来源网站不存在，请刷新后查看。");
+      if (!source) throw new Error("该来源网站已删除，无法继续检查。");
       if (expectedConfig && expectedConfig !== sourceConfig(source)) throw new Error("来源配置已在其他页面更新，请按最新配置重新检查。");
       const steps = [];
       function step(label, ok, message) { steps.push({ label: label, ok: ok, message: message }); return ok; }
@@ -1187,5 +1208,5 @@
   }
   function due(now) { return dueRules(now).length > 0; }
   window.OpportunityStore = { key: KEY, get: function () { return state; }, copy: copy, refresh: refresh, change: change, find: find, status: status, participationChecks: participationChecks, capability: capability, evaluate: evaluate, assessment: assessment, reassess: reassess, collect: collect, review: review, transfer: transfer, updateProject: updateProject, stamp: stamp, time: time, due: due, dueRules: dueRules, dimensions: dimensions, admission: admission, projectConditions: projectConditions, ruleSummary: ruleSummary, ruleModel: ruleModel, scopeGroups: scopeGroups, exclusionGroups: exclusionGroups, focusOptions: focusOptions, saveRule: saveRule, saveSource: saveSource, checkSource: checkSource, sourceConfig: sourceConfig, ruleFields: ruleFields, restoredDefaults: restoredDefaults, persistent: Boolean(storage), storage: storage };
-  Object.assign(window.OpportunityStore, { isUrgent: isUrgent, ruleBasis: ruleBasis, actionContext: actionContext, contextMessage: contextMessage, sourceAccess: sourceAccess, sourceEditContext: sourceEditContext });
+  Object.assign(window.OpportunityStore, { isUrgent: isUrgent, ruleBasis: ruleBasis, actionContext: actionContext, contextMessage: contextMessage, sourceAccess: sourceAccess, sourceEditContext: sourceEditContext, deleteSource: deleteSource });
 })();
