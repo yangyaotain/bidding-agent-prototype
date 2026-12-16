@@ -245,12 +245,20 @@
     document.body.classList.add("layer-open");
   }
 
+  function dismissLayer() {
+    const modal = document.querySelector(".prototype-modal.open[data-return-layer]");
+    const parent = modal && document.getElementById(modal.dataset.returnLayer);
+    if (!parent) return closeLayers();
+    openLayer(parent.id);
+    parent.querySelector('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+  }
+
   function initLayers() {
     if (!document.getElementById("prototypeBackdrop")) {
       const backdrop = document.createElement("div");
       backdrop.id = "prototypeBackdrop";
       backdrop.className = "prototype-backdrop";
-      backdrop.addEventListener("click", closeLayers);
+      backdrop.addEventListener("click", dismissLayer);
       document.body.appendChild(backdrop);
     }
     document.addEventListener("click", function (event) {
@@ -262,10 +270,10 @@
       }
       if (event.target.closest("[data-close-layer]")) {
         event.preventDefault();
-        closeLayers();
+        dismissLayer();
       }
     });
-    document.addEventListener("keydown", function (event) { if (event.key === "Escape") closeLayers(); });
+    document.addEventListener("keydown", function (event) { if (event.key === "Escape") dismissLayer(); });
   }
 
   function initWorkspace() {

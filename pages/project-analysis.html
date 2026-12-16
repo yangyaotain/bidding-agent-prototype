@@ -111,7 +111,7 @@
             <div class="readiness-row"><span>资格与否决项</span><div class="readiness-track"><b style="width:100%"></b></div><strong>100%</strong></div>
             <div class="readiness-row"><span>商务评分材料</span><div class="readiness-track"><b id="businessReadinessTrack" style="width:60%"></b></div><strong id="businessReadinessValue">60%</strong></div>
             <div class="readiness-row"><span>技术方案能力</span><div class="readiness-track"><b style="width:78%"></b></div><strong>78%</strong></div>
-            <div class="readiness-row"><span>知识材料覆盖</span><div class="readiness-track"><b style="width:83.9%"></b></div><strong>83.9%</strong></div>
+            <div class="readiness-row"><span>证明材料覆盖</span><div class="readiness-track"><b></b></div><strong>—</strong></div>
           </div>
           <div class="readiness-score-panel">
             <div class="readiness-score-head">
@@ -137,7 +137,7 @@
 
       <section class="content-card card bid-matters-card">
         <header class="panel-heading">
-          <div><h3>全部投标事项</h3><p>AI 已完成要求识别、响应策略和知识材料匹配，后续将自动写入投标文件。</p></div>
+          <div><h3>全部投标事项</h3><p>点击来源可核对招标原文和响应材料，缺少的证明可在【处理】中补充。</p></div>
         </header>
         <div class="result-filter-tabs" aria-label="投标事项分类">
           <button class="filter-tab active" type="button" data-result-filter="all">全部事项 <b>93</b></button>
@@ -149,17 +149,18 @@
         </div>
         <div class="table-wrap">
           <table class="data-table result-matters-table">
-            <colgroup><col style="width:15%"/><col style="width:22%"/><col style="width:25%"/><col style="width:11%"/><col style="width:16%"/><col style="width:11%"/></colgroup>
-            <thead><tr><th>事项</th><th>招标要求</th><th>AI响应与知识依据</th><th>当前状态</th><th>数据来源</th><th>操作</th></tr></thead>
+            <colgroup><col style="width:11%"/><col style="width:21%"/><col style="width:21%"/><col style="width:8%"/><col style="width:15%"/><col style="width:17%"/><col style="width:7%"/></colgroup>
+            <thead><tr><th>事项</th><th>招标要求</th><th>AI响应建议</th><th>当前状态</th><th>招标要求来源</th><th>响应材料来源</th><th>操作</th></tr></thead>
             <tbody id="resultMatterBody">
-              <tr data-result-category="qualification"><td><span class="matrix-type qualification"><i></i>资格硬门槛</span><strong class="matter-code">ZG-001</strong></td><td>供应商须具备独立法人资格并提供有效营业执照。</td><td><span class="matter-strategy">商务标已包含营业执照，资格条件满足。</span><small>供应商证明材料 · 已核验</small></td><td><span class="status-tag green">已满足</span></td><td><button class="source-location result-source-btn" type="button" data-open-layer="resultSourceDrawer" data-source="采购文件 · 第11页 · 资格条件" data-file="采购文件.doc" data-page="11" data-section="资格条件" data-title="供应商主体资格" data-original="供应商须是在中华人民共和国境内注册的独立法人，具有有效营业执照。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第11页</span></button></td></tr>
-              <tr data-result-category="score"><td><span class="matrix-type score"><i></i>技术评分 9分</span><strong class="matter-code">PF-001</strong></td><td>从技术栈、架构、角色和业务流程等方面说明系统理解。</td><td><span class="matter-strategy">知识库暂无完整方案，AI 可结合招标要求生成系统理解章节。</span><small>未匹配知识材料 · AI 可处理</small></td><td><span class="status-tag blue">AI处理</span></td><td><button class="source-location result-source-btn" type="button" data-open-layer="resultSourceDrawer" data-source="采购文件 · 第12页 · 技术评分" data-file="采购文件.doc" data-page="12" data-section="技术评分" data-title="系统理解评分" data-original="根据供应商对现有系统技术栈、架构、角色、业务流程及运维难点的理解情况进行评分，最高9分。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第12页</span></button></td></tr>
-              <tr data-result-category="score"><td><span class="matrix-type score"><i></i>技术评分 9分</span><strong class="matter-code">PF-002</strong></td><td>运维方案应覆盖日常运维、迭代发布、测试和应急保障。</td><td><span class="matter-strategy">未匹配完整运维方案，AI 可按评分标准生成并补齐内容。</span><small>未匹配知识材料 · AI 可处理</small></td><td><span class="status-tag blue">AI处理</span></td><td><button class="source-location result-source-btn" type="button" data-open-layer="resultSourceDrawer" data-source="采购文件 · 第13页 · 技术评分" data-file="采购文件.doc" data-page="13" data-section="技术评分" data-title="运维方案评分" data-original="根据日常运维、迭代优化、发布测试、故障应急及高可用保障方案的完整性和可行性进行评分，最高9分。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第13页</span></button></td></tr>
-              <tr data-result-category="score"><td><span class="matrix-type score"><i></i>技术评分 5分</span><strong class="matter-code">PF-004</strong></td><td>项目负责人和实施人员须提供相关证书及近三个月社保证明。</td><td><span class="matter-strategy">知识库未找到人员证书及社保证明，AI 无法代替真实材料。</span><small>人员资质材料 · 缺失</small></td><td><span class="status-tag red">不满足</span></td><td><button class="source-location result-source-btn" type="button" data-open-layer="resultSourceDrawer" data-source="采购文件 · 第13页 · 人员评分" data-file="采购文件.doc" data-page="13" data-section="人员评分" data-title="项目人员评分" data-original="拟投入项目负责人和实施人员具备相关证书并提供近三个月社保证明的，按评分标准计分，最高5分。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第13页</span></button></td></tr>
-              <tr data-result-category="score"><td><span class="matrix-type score"><i></i>商务评分 5分</span><strong class="matter-code">PF-005</strong></td><td>提供同类运维项目业绩，每项计分，最高 5 分。</td><td><span class="matter-strategy">知识库已匹配 3 份同类运维项目合同，材料有效。</span><small>同类项目业绩 · 3 份 · 已核验</small></td><td><span class="status-tag green">已满足</span></td><td><button class="source-location result-source-btn" type="button" data-open-layer="resultSourceDrawer" data-source="采购文件 · 第13页 · 商务评分" data-file="采购文件.doc" data-page="13" data-section="商务评分" data-title="同类项目业绩" data-original="供应商提供同类信息系统运维项目业绩，每提供1项有效业绩得1分，最高得5分。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第13页</span></button></td></tr>
-              <tr data-result-category="business"><td><span class="matrix-type score"><i></i>商务评分 5分</span><strong class="matter-code">PF-006</strong></td><td>提供质量、信息安全、IT 服务等体系或能力认证。</td><td><span class="matter-strategy">ISO 证书已匹配；ITSS、CMMI 资质缺失，AI 无法生成。</span><small>企业资质材料 · 部分缺失</small></td><td><span class="status-tag red">不满足</span></td><td><button class="source-location result-source-btn" type="button" data-open-layer="resultSourceDrawer" data-source="采购文件 · 第14页 · 商务评分" data-file="采购文件.doc" data-page="14" data-section="商务评分" data-title="企业认证评分" data-original="供应商具备相关管理体系认证或能力成熟度证明的，按评分标准计分，最高5分。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第14页</span></button></td></tr>
-              <tr data-result-category="technical"><td><span class="matrix-type general"><i></i>技术要求</span><strong class="matter-code">JS-031</strong></td><td>P1-P4 响应时效分别为 15 分钟、30 分钟、1 小时、2 小时。</td><td><span class="matter-strategy">知识库未匹配响应矩阵，AI 可按采购原文生成并修正表述。</span><small>未匹配知识材料 · AI 可处理</small></td><td><span class="status-tag blue">AI处理</span></td><td><button class="source-location result-source-btn" type="button" data-open-layer="resultSourceDrawer" data-source="采购文件 · 第9页 · 服务响应" data-file="采购文件.doc" data-page="9" data-section="服务响应" data-title="故障分级响应时效" data-original="P1级故障15分钟响应，P2级故障30分钟响应，P3级故障1小时响应，P4级故障2小时响应。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第9页</span></button></td></tr>
-              <tr data-result-category="delivery"><td><span class="matrix-type general"><i></i>文件与交付</span><strong class="matter-code">GS-006</strong></td><td>P1、P2 故障处理完成后 3 日内提交事件报告。</td><td><span class="matter-strategy">知识库已匹配月报与重大事件报告模板，可直接引用。</span><small>运维报告模板 · 已匹配</small></td><td><span class="status-tag green">已满足</span></td><td><button class="source-location result-source-btn" type="button" data-open-layer="resultSourceDrawer" data-source="采购文件 · 第10页 · 服务交付" data-file="采购文件.doc" data-page="10" data-section="服务交付" data-title="重大故障事件报告" data-original="P1、P2级故障处理完成后，供应商应在3日内提交完整事件分析及改进报告。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第10页</span></button></td></tr>
+              <tr data-matter-template="ZG-001" data-result-category="qualification"><td><span class="matrix-type qualification"><i></i>资格硬门槛</span><strong class="matter-code">ZG-001</strong></td><td>供应商须具备独立法人资格并提供有效营业执照。</td><td><span class="matter-strategy">商务标已包含营业执照，资格条件满足。</span></td><td><span class="status-tag green">已满足</span></td><td><button class="source-location result-source-btn" type="button" aria-controls="matterDetailDrawer" aria-haspopup="dialog" data-source="采购文件 · 第11页 · 资格条件" data-file="采购文件.doc" data-page="11" data-section="资格条件" data-title="供应商主体资格" data-original="供应商须是在中华人民共和国境内注册的独立法人，具有有效营业执照。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第11页</span></button></td></tr>
+              <tr data-matter-template="PF-001" data-result-category="score"><td><span class="matrix-type score"><i></i>技术评分 9分</span><strong class="matter-code">PF-001</strong></td><td>从技术栈、架构、角色和业务流程等方面说明系统理解。</td><td><span class="matter-strategy">知识库暂无完整方案，AI 可结合招标要求生成系统理解章节。</span></td><td><span class="status-tag blue">AI处理</span></td><td><button class="source-location result-source-btn" type="button" aria-controls="matterDetailDrawer" aria-haspopup="dialog" data-source="采购文件 · 第12页 · 技术评分" data-file="采购文件.doc" data-page="12" data-section="技术评分" data-title="系统理解评分" data-original="根据供应商对现有系统技术栈、架构、角色、业务流程及运维难点的理解情况进行评分，最高9分。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第12页</span></button></td></tr>
+              <tr data-matter-template="PF-002" data-result-category="score"><td><span class="matrix-type score"><i></i>技术评分 9分</span><strong class="matter-code">PF-002</strong></td><td>运维方案应覆盖日常运维、迭代发布、测试和应急保障。</td><td><span class="matter-strategy">未匹配完整运维方案，AI 可按评分标准生成并补齐内容。</span></td><td><span class="status-tag blue">AI处理</span></td><td><button class="source-location result-source-btn" type="button" aria-controls="matterDetailDrawer" aria-haspopup="dialog" data-source="采购文件 · 第13页 · 技术评分" data-file="采购文件.doc" data-page="13" data-section="技术评分" data-title="运维方案评分" data-original="根据日常运维、迭代优化、发布测试、故障应急及高可用保障方案的完整性和可行性进行评分，最高9分。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第13页</span></button></td></tr>
+              <tr data-matter-template="PF-004" data-result-category="score"><td><span class="matrix-type score"><i></i>技术评分 5分</span><strong class="matter-code">PF-004</strong></td><td>项目负责人和实施人员须提供相关证书及近三个月社保证明。</td><td><span class="matter-strategy">知识库未找到人员证书及社保证明，AI 无法代替真实材料。</span></td><td><span class="status-tag red">不满足</span></td><td><button class="source-location result-source-btn" type="button" aria-controls="matterDetailDrawer" aria-haspopup="dialog" data-source="采购文件 · 第13页 · 人员评分" data-file="采购文件.doc" data-page="13" data-section="人员评分" data-title="项目人员评分" data-original="拟投入项目负责人和实施人员具备相关证书并提供近三个月社保证明的，按评分标准计分，最高5分。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第13页</span></button></td></tr>
+              <tr data-matter-template="PF-005" data-result-category="score"><td><span class="matrix-type score"><i></i>商务评分 5分</span><strong class="matter-code">PF-005</strong></td><td>提供同类运维项目业绩，每项计分，最高 5 分。</td><td><span class="matter-strategy">知识库已匹配 3 份同类运维项目合同，材料有效。</span></td><td><span class="status-tag green">已满足</span></td><td><button class="source-location result-source-btn" type="button" aria-controls="matterDetailDrawer" aria-haspopup="dialog" data-source="采购文件 · 第13页 · 商务评分" data-file="采购文件.doc" data-page="13" data-section="商务评分" data-title="同类项目业绩" data-original="供应商提供同类信息系统运维项目业绩，每提供1项有效业绩得1分，最高得5分。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第13页</span></button></td></tr>
+              <tr data-matter-template="PF-006" data-result-category="score"><td><span class="matrix-type score"><i></i>商务评分 5分</span><strong class="matter-code">PF-006</strong></td><td>提供质量、信息安全、IT 服务等体系或能力认证。</td><td><span class="matter-strategy">ISO 证书已匹配；ITSS、CMMI 资质缺失，AI 无法生成。</span></td><td><span class="status-tag red">不满足</span></td><td><button class="source-location result-source-btn" type="button" aria-controls="matterDetailDrawer" aria-haspopup="dialog" data-source="采购文件 · 第14页 · 商务评分" data-file="采购文件.doc" data-page="14" data-section="商务评分" data-title="企业认证评分" data-original="供应商具备相关管理体系认证或能力成熟度证明的，按评分标准计分，最高5分。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第14页</span></button></td></tr>
+              <tr data-matter-template="SW-001" data-result-category="business"><td><span class="matrix-type general"><i></i>商务要求</span><strong class="matter-code">SW-001</strong></td><td>按季度验收支付合同款，明确付款安排及偏离情况。</td><td><span class="matter-strategy">核对付款安排，偏离情况须人工确认。</span></td><td><span class="status-tag blue">AI处理</span></td><td><button class="result-source-btn" type="button" aria-controls="matterDetailDrawer" aria-haspopup="dialog" data-file="采购文件.doc" data-section="商务条款" data-title="付款安排" data-original="按季度验收支付，每季度支付合同金额的 25%。"><span>采购文件.doc</span></button></td></tr>
+              <tr data-matter-template="JS-031" data-result-category="technical"><td><span class="matrix-type general"><i></i>技术要求</span><strong class="matter-code">JS-031</strong></td><td>P1-P4 响应时效分别为 15 分钟、30 分钟、1 小时、2 小时。</td><td><span class="matter-strategy">知识库未匹配响应矩阵，AI 可按采购原文生成并修正表述。</span></td><td><span class="status-tag blue">AI处理</span></td><td><button class="source-location result-source-btn" type="button" aria-controls="matterDetailDrawer" aria-haspopup="dialog" data-source="采购文件 · 第9页 · 服务响应" data-file="采购文件.doc" data-page="9" data-section="服务响应" data-title="故障分级响应时效" data-original="P1级故障15分钟响应，P2级故障30分钟响应，P3级故障1小时响应，P4级故障2小时响应。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第9页</span></button></td></tr>
+              <tr data-matter-template="GS-006" data-result-category="delivery"><td><span class="matrix-type general"><i></i>文件与交付</span><strong class="matter-code">GS-006</strong></td><td>P1、P2 故障处理完成后 3 日内提交事件报告。</td><td><span class="matter-strategy">知识库已匹配月报与重大事件报告模板，可直接引用。</span></td><td><span class="status-tag green">已满足</span></td><td><button class="source-location result-source-btn" type="button" aria-controls="matterDetailDrawer" aria-haspopup="dialog" data-source="采购文件 · 第10页 · 服务交付" data-file="采购文件.doc" data-page="10" data-section="服务交付" data-title="重大故障事件报告" data-original="P1、P2级故障处理完成后，供应商应在3日内提交完整事件分析及改进报告。"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg><span>采购文件 · 第10页</span></button></td></tr>
             </tbody>
           </table>
         </div>
@@ -176,40 +177,39 @@
     </section>
   </main>
 
-  <aside class="side-drawer result-source-drawer" id="resultSourceDrawer" aria-hidden="true" aria-label="招标条款原文">
-    <header class="layer-head"><div><h3>招标条款原文</h3><p id="resultSourceLocation">采购文件 · 第11页 · 资格条件</p></div><button class="layer-close" type="button" data-close-layer aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
-    <div class="layer-body">
-      <div class="result-source-clause-head"><div><span>当前条款</span><strong id="resultSourceTitle">供应商主体资格</strong></div><span class="status-tag blue">AI 已定位</span></div>
-      <div class="source-meta-grid result-source-meta"><div class="source-meta-item"><span>来源文件</span><strong id="resultSourceFile">采购文件.doc</strong></div><div class="source-meta-item"><span>页码与章节</span><strong id="resultSourcePageSection">第11页 · 资格条件</strong></div><div class="source-meta-item"><span>OCR 置信度</span><strong>98% · 可回溯</strong></div></div>
-      <div class="detail-section result-source-section"><h4>条款文字</h4><div class="source-quote" id="resultSourceOriginal">供应商须是在中华人民共和国境内注册的独立法人，具有有效营业执照。</div></div>
-      <div class="detail-section result-source-section">
-        <div class="result-source-preview-head"><h4>原文页截图</h4><span>蓝色区域为 AI 定位条款</span></div>
-        <div class="result-source-preview">
-          <div class="result-source-preview-toolbar"><div><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5M9 13h6M9 17h4"/></svg><strong id="resultSourcePreviewFile">采购文件.doc</strong></div><span id="resultSourcePageBadge">第11页</span></div>
-          <figure class="result-source-screenshot" id="resultSourceScreenshot" role="img" aria-label="采购文件第11页原文截图，已高亮供应商主体资格条款">
-            <div class="result-source-paper">
-              <div class="result-source-paper-brand">某港口集团 2026 年度采购文件</div>
-              <h5 id="resultSourceScreenshotSection">第三章 资格条件</h5>
-              <p>供应商应认真阅读采购文件全部内容，并根据项目实际情况提交完整、真实、有效的响应材料。</p>
-              <p class="result-source-highlight"><span id="resultSourceScreenshotOriginal">供应商须是在中华人民共和国境内注册的独立法人，具有有效营业执照。</span><i>AI 条款定位</i></p>
-              <p>响应文件所提供的证明材料应清晰可辨；如材料存在有效期要求，应在投标截止时间保持有效。</p>
-              <div class="result-source-paper-lines" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-              <footer><span>采购文件.doc</span><strong id="resultSourceScreenshotPage">— 11 —</strong></footer>
-            </div>
-          </figure>
-        </div>
+  <aside class="side-drawer matter-detail-drawer" id="matterDetailDrawer" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="matterDetailTitle">
+    <header class="layer-head">
+      <h3 id="matterDetailTitle">投标事项详情</h3>
+      <button class="layer-close" type="button" data-close-layer aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="matter-detail-summary">
+      <div class="matter-detail-identity">
+        <span id="matterDetailCode"></span><strong id="matterDetailName"></strong>
+        <span id="matterDetailPoints" hidden></span><span id="matterDetailStatus"></span>
       </div>
-      <div class="info-alert"><svg viewBox="0 0 24 24"><path d="M12 3 9.8 8.8 4 11l5.8 2.2L12 19l2.2-5.8L20 11l-5.8-2.2L12 3z"/></svg><div><strong>AI 后续处理</strong><span>该事项已关联至标书章节、知识材料和智能检查规则，生成过程中将自动持续校验。</span></div></div>
+      <div class="matter-detail-demand"><strong>招标要求</strong><span id="matterDetailRequirement"></span></div>
     </div>
+    <div class="result-filter-tabs matter-detail-tabs" role="tablist" aria-label="事项来源">
+      <button class="filter-tab" type="button" role="tab" id="matterSourceTab" aria-controls="matterSourcePanel" aria-selected="true">招标要求来源 <b>0</b></button>
+      <button class="filter-tab" type="button" role="tab" id="matterMaterialTab" aria-controls="matterMaterialPanel" aria-selected="false" tabindex="-1">响应材料来源 <b>0</b></button>
+    </div>
+    <section class="layer-body" id="matterSourcePanel" role="tabpanel" aria-labelledby="matterSourceTab" tabindex="0"></section>
+    <section class="layer-body" id="matterMaterialPanel" role="tabpanel" aria-labelledby="matterMaterialTab" tabindex="0" hidden></section>
+    <footer class="layer-footer">
+      <button class="ghost-btn" type="button" data-close-layer><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></span>关闭</button>
+      <button class="primary-btn" type="button" id="processFromDetail"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M4 15v5h5L20 9l-5-5L4 15Zm9-9 5 5"/></svg></span>处理事项</button>
+    </footer>
   </aside>
 
   <section class="prototype-modal result-process-modal" id="resultProcessModal" aria-hidden="true" aria-label="处理投标事项">
     <header class="layer-head"><div><h3>处理投标事项</h3><p>补充说明或上传真实材料，保存后将重新判断当前事项状态。</p></div><button class="layer-close" type="button" data-close-layer aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
     <div class="layer-body">
       <div class="result-process-context"><div><span id="resultProcessCode">PF-004</span><strong id="resultProcessTitle">项目人员评分</strong><small id="resultProcessRequirement">项目负责人和实施人员须提供相关证书及近三个月社保证明。</small></div><span class="status-tag red" id="resultProcessStatus">不满足</span></div>
+      <div id="resultProcessKnowledge"></div>
+      <div id="resultProcessGaps" aria-live="polite"></div>
       <div class="form-field result-process-field"><label for="resultProcessNote"><em>*</em>处理说明</label><textarea class="form-textarea" id="resultProcessNote" maxlength="500" placeholder="请说明补充材料、处理方式或需要 AI 调整的内容"></textarea><div class="result-process-field-help"><span>处理说明仅用于当前投标项目</span><span id="resultProcessNoteCount">0 / 500</span></div></div>
-      <div class="form-field result-process-field"><label for="resultProcessFileInput">附件</label><input class="visually-hidden" id="resultProcessFileInput" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" multiple /><label class="result-process-upload" for="resultProcessFileInput"><span><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5"/></svg></span><div><strong>点击上传附件</strong><small>支持 PDF、Word、Excel、JPG、PNG，可上传多个文件</small></div></label><div class="result-process-attachments" id="resultProcessAttachments" aria-live="polite" hidden></div></div>
-      <div class="info-alert warning result-process-alert" id="resultProcessAlert"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div><strong>真实材料不能由 AI 生成</strong><span>资质证书、人员证书、社保和业绩证明等事项，需要上传有效附件后才能重新判断为“已满足”。</span></div></div>
+      <div class="form-field result-process-field"><label for="resultProcessFileInput">补充响应材料</label><input class="visually-hidden" id="resultProcessFileInput" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.jpeg,.png" multiple /><label class="result-process-upload" for="resultProcessFileInput"><span><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5"/></svg></span><div><strong>点击上传附件</strong><small>支持 PDF、Word、Excel、JPG、PNG，可上传多个文件</small></div></label><div class="matter-uploads" id="resultProcessAttachments" aria-live="polite" hidden></div></div>
+      <div class="info-alert warning result-process-alert" id="resultProcessAlert"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg><div><strong>请核对材料与招标要求</strong><span>未核验、已过期或不符合要求的附件会保留在材料清单中，不计入已满足的要求。</span></div></div>
     </div>
     <footer class="layer-footer"><button class="ghost-btn" type="button" data-close-layer><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></span><span>取消</span></button><button class="primary-btn" id="saveResultProcess" type="button"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg></span><span>保存处理</span></button></footer>
   </section>
@@ -235,9 +235,12 @@
   <script src="../assets/js/prototype-session.js"></script>
   <script src="../assets/js/common.js"></script>
   <script src="../assets/js/project-data.js"></script>
+  <script src="../assets/js/knowledge-data.js"></script>
+  <script src="../assets/js/opportunity-evidence.js"></script>
   <script src="../assets/js/opportunity-store.js"></script>
   <script src="../assets/js/opportunity-project-bridge.js"></script>
   <script src="../assets/js/project-common.js"></script>
+  <script src="../assets/js/project-analysis-materials.js"></script>
   <script src="../assets/js/project-detail.js"></script>
 </body>
 </html>

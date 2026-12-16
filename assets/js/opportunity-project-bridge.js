@@ -75,23 +75,30 @@
     if (factsPanel) { const hint = factsPanel.closest("article").querySelector(".panel-heading p"); if (hint && project.opportunityId) hint.textContent = "公告信息已带入，请结合当前招标文件核对正式条款。"; }
     const requirements = {
       qualification: [a.qualification, "核对营业执照、信用及专项资格证明，材料缺失需人工补充。", "不满足"],
-      score: ["结合本项目需求提供实施方案、同类业绩和人员证明。", "方案可由 AI 整理；企业业绩及人员证明必须来自真实材料。", "AI处理"],
+      score: ["结合本项目需求提供实施方案。", "围绕实施计划、人员分工和交付安排编制方案。", "AI处理"],
       business: ["核对报价、付款、履约与商务偏离要求。", "报价及对外承诺待人工确认，按企业实际情况填写。", "AI处理"],
       technical: [a.summary, "按本项目需求编制功能、实施、数据及安全响应内容。", "AI处理"],
       delivery: ["按采购文件组织响应目录、签章、提交与验收文件。", "按本项目要求整理目录和交付材料。", "AI处理"]
     };
+    const scoring = {
+      "PF-004": ["提供拟投入项目人员的资格证明。", "按岗位核对人员资格证明。", "不满足"],
+      "PF-005": ["提供与本项目服务内容相符的同类业绩证明。", "核对业绩合同与项目服务范围。", "不满足"]
+    };
     document.querySelectorAll("#resultMatterBody tr").forEach(function (row) {
-      const value = requirements[row.dataset.resultCategory]; if (!value) return;
-      row.children[1].textContent = value[0]; row.children[2].innerHTML = '<span class="matter-strategy">' + esc(value[1]) + '</span><small>本项目响应建议</small>';
+      const value = scoring[row.dataset.matterTemplate] || requirements[row.dataset.resultCategory];
+      if (!value) return;
+      row.children[1].textContent = value[0]; row.children[2].innerHTML = '<span class="matter-strategy">' + esc(value[1]) + '</span>';
       row.children[3].innerHTML = '<span class="status-tag ' + (value[2] === "不满足" ? "red" : "blue") + '">' + value[2] + '</span>';
       const button = row.querySelector(".result-source-btn");
       button.dataset.section = { qualification: "资格要求", score: "评分要求", business: "商务要求", technical: "技术要求", delivery: "文件与交付" }[row.dataset.resultCategory];
       const type = row.querySelector(".matrix-type"); if (type) type.textContent = button.dataset.section;
-      button.dataset.file = project.fileName; button.dataset.original = value[0]; button.dataset.title = "本项目采购要求"; button.dataset.source = project.fileName + ' · 第' + button.dataset.page + '页';
+      button.dataset.file = project.fileName;
+      button.dataset.original = "";
+      button.dataset.page = "";
+      button.dataset.title = "本项目采购要求";
+      button.dataset.source = project.fileName;
       button.querySelector("span").textContent = button.dataset.source;
     });
-    text(".result-source-paper-brand", project.name);
-    document.querySelectorAll(".result-source-paper footer span").forEach(function (node) { node.textContent = project.fileName; });
     text("#personMaterialFactor em", "人员及资格证明需补充真实材料");
     text("#confirmGenerateModal .generate-summary-title", "生成本项目响应文件");
     text("#confirmGenerateModal .generate-summary-description", "技术标 8 页、商务标 8 页，按当前项目采购要求建立响应关联。");

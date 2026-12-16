@@ -153,7 +153,7 @@
       });
     }).catch(function () { return null; });
   }
-  window.BiddingDemoSession = { round: round, restoredDefaults: restoredDefaults, resetView: resetView, localStorage: local, sessionStorage: session, bindModel: bindModel, saveModel: saveModel, saveModels: saveModels, loadFile: loadFile, isCurrent: current };
+  window.BiddingDemoSession = { round: round, restoredDefaults: restoredDefaults, resetView: resetView, localStorage: local, sessionStorage: session, bindModel: bindModel, saveModel: saveModel, saveModels: saveModels, fileHandle: fileHandle, loadFile: loadFile, isCurrent: current };
   window.addEventListener("pagehide", saveModels);
   window.addEventListener("pageshow", function (event) { if (event.persisted || !current()) rejoin(); });
   window.addEventListener("storage", function (event) { if (event.key === roundKey && !current()) rejoin(); });

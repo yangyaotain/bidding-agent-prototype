@@ -29,7 +29,7 @@
 
   function addFiles(fileList) {
     Array.from(fileList).forEach(function (file) {
-      files.push({ name: file.name, size: formatSize(file.size), progress: 0, type: files.length ? "补充附件" : "主招标文件" });
+      files.push({ name: file.name, size: formatSize(file.size), sourceFile: window.BiddingDemoSession.fileHandle(file), progress: 0, type: files.length ? "补充附件" : "主招标文件" });
     });
     renderFiles();
     let progress = 0;
@@ -63,7 +63,7 @@
 
   function createPendingProject() {
     try {
-      const uploaded = files.map(function (file, index) { return { name: file.name, size: file.size, main: index === 0, kind: "uploaded", version: 1 }; });
+      const uploaded = files.map(function (file, index) { return { name: file.name, size: file.size, sourceFile: file.sourceFile, main: index === 0, kind: "uploaded", version: 1 }; });
       const project = window.BiddingProjectStore.create(uploaded);
       window.location.href = "project-files.html?id=" + encodeURIComponent(project.id);
     } catch (error) {

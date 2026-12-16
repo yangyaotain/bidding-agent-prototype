@@ -156,7 +156,7 @@
 
     function addSelectedFiles(fileList) {
       const incoming = Array.from(fileList).map(function (file) {
-        return { name: file.name, size: formatSize(file.size) };
+        return { name: file.name, size: formatSize(file.size), sourceFile: window.BiddingDemoSession.fileHandle(file) };
       });
       selectedFiles = replacingRow ? incoming.slice(0, 1) : selectedFiles.concat(incoming);
       renderSelectedFiles();
@@ -169,7 +169,13 @@
       const rows = all("[data-project-file-row]");
       const mainRow = rows.find(function (row) { return row.dataset.main === "true"; }) || rows.find(function (row) { return /\.(pdf|docx?)$/i.test(fileNameFromRow(row)); });
       rows.forEach(function (row) { row.dataset.main = String(row === mainRow); });
-      saveCurrentProject({ files: rows.map(function (row) { return { name: fileNameFromRow(row), size: row.children[2].textContent, main: row === mainRow, version: Number(row.dataset.version || 1), kind: row.dataset.kind || "uploaded" }; }), fileName: mainRow ? fileNameFromRow(mainRow) : "" });
+      const existing = window.projectPrototype.currentProject.files || [];
+      const files = rows.map(function (row) {
+        const name = fileNameFromRow(row);
+        const retained = row.sourceFile ? { sourceFile: row.sourceFile } : existing.find(file => file.name === name);
+        return { ...retained, name, size: row.children[2].textContent, main: row === mainRow, version: Number(row.dataset.version || 1), kind: row.dataset.kind || "uploaded" };
+      });
+      saveCurrentProject({ files, fileName: mainRow ? fileNameFromRow(mainRow) : "" });
     }
 
     function markFilesChanged() {
@@ -426,13 +432,14 @@
       renderSelectedFiles();
     }
 
-    function appendFileRow(name, size) {
+    function appendFileRow(name, size, sourceFile) {
       const tableBody = one("#projectFileTableBody");
       if (tableBody) {
         const row = document.createElement("tr");
         row.setAttribute("data-project-file-row", "");
         row.setAttribute("data-file-type", "attachment");
         row.dataset.kind = "uploaded"; row.dataset.version = "1";
+        row.sourceFile = sourceFile;
         row.innerHTML = '<td><div class="file-name-cell">' + fileTypeIconMarkup(name) + '<div class="cell-stack"><strong>' + escapeHtml(name) + '</strong><span>李明远 · 刚刚上传</span></div></div></td><td>招标附件</td><td>' + size + '</td><td><span class="status-tag orange file-parse-status">待重新解析</span></td><td><div class="row-actions"><button class="text-btn compact-btn file-preview-btn" type="button" title="在新页面预览" aria-label="在新页面预览文件"><span class="btn-icon">' + previewIcon + '</span><span>预览</span></button><button class="text-btn compact-btn replace-project-file-btn" type="button" title="重新上传文件"><span class="btn-icon">' + replaceIcon + '</span><span>重新上传</span></button><button class="text-btn compact-btn delete-project-file-btn" type="button"><span class="btn-icon">' + deleteIcon + '</span><span>删除</span></button></div></td>';
         tableBody.appendChild(row);
       } else {
@@ -441,6 +448,7 @@
         if (!container) return;
         const row = document.createElement("div");
         row.className = "file-version-item";
+        row.sourceFile = sourceFile;
         row.setAttribute("data-project-file-row", "");
         row.setAttribute("data-file-type", "attachment");
         row.innerHTML = fileTypeIconMarkup(name) + '<div class="cell-stack"><strong>' + escapeHtml(name) + '</strong><span>招标附件 · 上传完成 · 等待解析</span></div><div class="inline-actions"><button class="text-btn compact-btn replace-project-file-btn" type="button"><span class="btn-icon">' + replaceIcon + '</span><span>重新上传</span></button><button class="text-btn compact-btn delete-project-file-btn" type="button"><span class="btn-icon">' + deleteIcon + '</span><span>删除</span></button></div>';
@@ -499,6 +507,8 @@
         const name = selectedFiles[0].name;
         if (replacingRow.dataset.main === "true" && !/\.(pdf|docx?)$/i.test(name)) { toast("主招标文件须为 PDF / Word", "warning"); return; }
         replacingRow.dataset.version = String(Number(replacingRow.dataset.version || 1) + 1);
+        replacingRow.sourceFile = selectedFiles[0].sourceFile;
+        replacingRow.dataset.kind = "uploaded";
         replacingRow.querySelector(".cell-stack strong").textContent = name;
         refreshFileTypeIcon(replacingRow, name);
         const detail = replacingRow.querySelector(".cell-stack span");
@@ -508,7 +518,7 @@
         const status = replacingRow.querySelector(".file-parse-status");
         if (status) { status.className = "status-tag orange file-parse-status"; status.textContent = "待重新解析"; }
       } else {
-        selectedFiles.forEach(function (file) { appendFileRow(file.name, file.size); });
+        selectedFiles.forEach(function (file) { appendFileRow(file.name, file.size, file.sourceFile); });
       }
       updateFileCount();
       markFilesChanged();
@@ -557,7 +567,7 @@
       if (row.querySelector(".result-process-btn")) return;
       const cell = document.createElement("td");
       cell.className = "result-process-cell";
-      cell.innerHTML = '<button class="text-btn compact-btn result-process-btn" type="button" data-open-layer="resultProcessModal">' + processIcon + '<span>处理</span></button>';
+      cell.innerHTML = '<button class="text-btn compact-btn result-process-btn" type="button">' + processIcon + '<span>处理</span></button>';
       row.appendChild(cell);
     }
     const templateRows = all("tr", tableBody).map(function (row) { return row.cloneNode(true); });
@@ -569,19 +579,6 @@
         const code = row.querySelector(".matter-code");
         if (code) code.textContent = definition.prefix + "-" + String(index + 1).padStart(3, "0");
         ensureProcessCell(row);
-        if (index >= templates.length) {
-          const source = row.querySelector(".result-source-btn");
-          const sourceLabel = source && source.querySelector("span");
-          const page = 2 + ((index * 5) % 33);
-          if (sourceLabel) sourceLabel.textContent = "采购文件 · 第" + page + "页";
-          if (source) {
-            source.setAttribute("data-source", "采购文件 · 第" + page + "页 · AI来源定位");
-            source.setAttribute("data-page", String(page));
-            source.setAttribute("data-section", "AI来源定位");
-            const current = window.projectPrototype.currentProject;
-            if (current.workspaceProfile) { source.setAttribute("data-source", current.fileName + " · 第" + page + "页"); if (sourceLabel) sourceLabel.textContent = current.fileName + " · 第" + page + "页"; }
-          }
-        }
         return row;
       });
     });
@@ -656,157 +653,37 @@
       matterPage = Number(button.getAttribute("data-result-page"));
       renderMatterPage();
     });
-    renderMatterPage();
-
-    const processRecords = JSON.parse(JSON.stringify(window.projectPrototype.currentProject.analysisHandling || {}));
-    let activeProcessCode = "";
-    let activeProcessStatus = "";
-    let selectedProcessFiles = [];
-    const processNote = one("#resultProcessNote");
-    const processFileInput = one("#resultProcessFileInput");
-    const processAttachmentList = one("#resultProcessAttachments");
+    const currentProject = window.projectPrototype.currentProject;
+    const processRecords = { ...currentProject.analysisHandling };
     const rerunScoreButton = one("#rerunScoreForecast");
-
-    function statusKey(label) {
-      if (label === "不满足") return "unmet";
-      if (label === "AI处理") return "ai";
-      return "satisfied";
-    }
-
-    function statusTone(key) {
-      if (key === "unmet") return "red";
-      if (key === "ai") return "blue";
-      return "green";
-    }
-
-    function formatProcessFileSize(size) {
-      const bytes = Number(size || 0);
-      if (!bytes) return "已选择";
-      if (bytes < 1024 * 1024) return Math.max(1, Math.round(bytes / 1024)) + " KB";
-      return (bytes / 1024 / 1024).toFixed(1) + " MB";
-    }
-
-    function renderProcessAttachments() {
-      processAttachmentList.innerHTML = selectedProcessFiles.map(function (file, index) {
-        return '<div><span><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></svg></span><div><strong>' + escapeHtml(file.name) + '</strong><small>' + escapeHtml(file.sizeText || formatProcessFileSize(file.size)) + '</small></div><button type="button" data-remove-process-file="' + index + '" aria-label="移除' + escapeHtml(file.name) + '"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>';
-      }).join("");
-      processAttachmentList.hidden = selectedProcessFiles.length === 0;
-    }
-
-    function openProcessForRow(row) {
-      const code = one(".matter-code", row).textContent.trim();
-      const title = (one(".result-source-btn", row).getAttribute("data-title") || "投标事项").trim();
-      const requirement = row.children[1].textContent.trim();
-      const label = one(".status-tag", row).textContent.trim();
-      const record = processRecords[code];
-      activeProcessCode = code;
-      activeProcessStatus = statusKey(label);
-      selectedProcessFiles = record ? record.files.map(function (file) { return Object.assign({}, file); }) : [];
-      one("#resultProcessCode").textContent = code;
-      one("#resultProcessTitle").textContent = title;
-      one("#resultProcessRequirement").textContent = requirement;
-      one("#resultProcessStatus").className = "status-tag " + statusTone(activeProcessStatus);
-      one("#resultProcessStatus").textContent = label;
-      processNote.value = record ? record.note : "";
-      one("#resultProcessNoteCount").textContent = processNote.value.length + " / 500";
-      one("#resultProcessAlert").classList.toggle("hidden", activeProcessStatus !== "unmet");
-      processFileInput.value = "";
-      renderProcessAttachments();
-    }
-
-    function updateProcessedMatter(code, nextStatus, note, files) {
-      matterRows.forEach(function (row) {
-        const codeNode = one(".matter-code", row);
-        if (!codeNode || codeNode.textContent.trim() !== code) return;
-        const tag = one(".status-tag", row);
-        const strategy = one(".matter-strategy", row);
-        const evidence = one("td:nth-child(3) small", row);
-        const processButton = one(".result-process-btn", row);
-        tag.className = "status-tag " + statusTone(nextStatus);
-        tag.textContent = nextStatus === "satisfied" ? "已满足" : "AI处理";
-        row.setAttribute("data-result-status", nextStatus);
-        if (nextStatus === "satisfied") {
-          strategy.textContent = "已补充处理说明及有效附件，当前项目材料已重新匹配。";
-          evidence.textContent = files.length ? files.map(function (file) { return file.name; }).join("、") + " · 已核验" : "处理说明 · 已更新";
-        } else {
-          strategy.textContent = "已补充处理说明，AI 将按最新要求更新响应内容。";
-          evidence.textContent = "处理说明 · AI处理依据已更新";
+    const materials = window.ProjectAnalysisMaterials.init({
+      rows: matterRows, project: currentProject, records: processRecords, esc: escapeHtml, toast,
+      refresh() {
+        renderMatterPage();
+        showPendingForecast();
+      },
+      save(code, record) {
+        const next = { ...processRecords, [code]: record };
+        const previous = forecastState.result || materials.metrics();
+        saveCurrentProject({ analysisHandling: next });
+        forecastState.result = previous;
+        processRecords[code] = record;
+        forecastState.completedAt = 0;
+        window.BiddingDemoSession.saveModel(forecastStateKey, forecastState);
+        if (!forecastState.startedAt) {
+          scoreForecastCard.classList.add("hidden");
+          rerunScoreButton.disabled = false;
+          rerunScoreButton.removeAttribute("title");
         }
-        processButton.classList.add("processed");
-        processButton.setAttribute("title", "已完成处理，可再次处理");
-        processButton.setAttribute("aria-label", code + "已完成处理，可再次处理");
-        processButton.setAttribute("data-process-note", note);
-      });
-    }
-
-    tableBody.addEventListener("click", function (event) {
-      const processButton = event.target.closest(".result-process-btn");
-      if (processButton) {
-        openProcessForRow(processButton.closest("tr"));
-        return;
       }
-      const source = event.target.closest(".result-source-btn");
-      if (!source) return;
-      const title = source.getAttribute("data-title") || "招标条款";
-      const location = source.getAttribute("data-source") || "采购文件 · AI来源定位";
-      const original = source.getAttribute("data-original") || "当前条款原文暂未识别。";
-      const file = source.getAttribute("data-file") || "采购文件.doc";
-      const section = source.getAttribute("data-section") || "AI来源定位";
-      const pageMatch = location.match(/第(\d+)页/);
-      const page = source.getAttribute("data-page") || (pageMatch ? pageMatch[1] : "-");
-      one("#resultSourceTitle").textContent = title;
-      one("#resultSourceLocation").textContent = location;
-      one("#resultSourceFile").textContent = file;
-      one("#resultSourcePageSection").textContent = "第" + page + "页 · " + section;
-      one("#resultSourceOriginal").textContent = original;
-      one("#resultSourcePreviewFile").textContent = file;
-      one("#resultSourcePageBadge").textContent = "第" + page + "页";
-      one("#resultSourceScreenshotSection").textContent = section;
-      one("#resultSourceScreenshotOriginal").textContent = original;
-      one("#resultSourceScreenshotPage").textContent = "— " + page + " —";
-      one("#resultSourceScreenshot").setAttribute("aria-label", file + "第" + page + "页原文截图，已高亮" + title + "条款");
     });
-
-    processNote.addEventListener("input", function () {
-      one("#resultProcessNoteCount").textContent = processNote.value.length + " / 500";
-    });
-
-    processFileInput.addEventListener("change", function () {
-      const added = Array.from(processFileInput.files || []).map(function (file) {
-        return { name: file.name, size: file.size, sizeText: formatProcessFileSize(file.size) };
-      });
-      added.forEach(function (file) {
-        if (!selectedProcessFiles.some(function (current) { return current.name === file.name; })) selectedProcessFiles.push(file);
-      });
-      processFileInput.value = "";
-      renderProcessAttachments();
-    });
-
-    processAttachmentList.addEventListener("click", function (event) {
-      const remove = event.target.closest("[data-remove-process-file]");
-      if (!remove) return;
-      selectedProcessFiles.splice(Number(remove.getAttribute("data-remove-process-file")), 1);
-      renderProcessAttachments();
-    });
-
-    one("#saveResultProcess").addEventListener("click", function () {
-      const note = processNote.value.trim();
-      if (!note) { toast("请填写处理说明", "warning", processNote); return; }
-      if (activeProcessStatus === "unmet" && !selectedProcessFiles.length) { toast("该事项缺少真实材料，请上传附件", "warning", ".result-process-upload"); return; }
-      const nextStatus = activeProcessStatus === "unmet" ? "satisfied" : activeProcessStatus;
-      processRecords[activeProcessCode] = { note: note, files: selectedProcessFiles.map(function (file) { return Object.assign({}, file); }), status: nextStatus };
-      saveCurrentProject({ analysisHandling: processRecords });
-      updateProcessedMatter(activeProcessCode, nextStatus, note, selectedProcessFiles);
+    renderMatterPage();
+    if (Object.keys(processRecords).length) {
       rerunScoreButton.disabled = false;
       rerunScoreButton.removeAttribute("title");
-      renderMatterPage();
-      window.projectPrototype.closeLayers();
-      toast("处理已保存，可以重新预测评分");
-    });
+    }
 
     const scoreForecastCard = one("#scoreForecastStatusCard");
-    Object.keys(processRecords).forEach(function (code) { const record = processRecords[code]; updateProcessedMatter(code, record.status, record.note, record.files || []); });
-    if (Object.keys(processRecords).length) { rerunScoreButton.disabled = false; renderMatterPage(); }
     const scoreForecastDetails = one("#scoreForecastStatusDetails");
     const scoreForecastDetailsToggle = one("#toggleScoreForecastDetails");
     const confirmScoreForecast = one("#confirmScoreForecast");
@@ -847,37 +724,75 @@
       });
     }
 
-    function updateScoreForecastTasks(currentStep, matterCount, knowledgeCount) {
+    function updateScoreForecastTasks(currentStep, matterCount, knowledgeCount, total) {
       const processDone = currentStep > 1;
       const knowledgeDone = currentStep > 2;
       setScoreForecastMetric("scoreForecastProcessTaskText", processDone ? "处理记录和补充附件核验完成" : "正在核验最新处理记录和附件");
       setScoreForecastTag("scoreForecastProcessTaskStatus", processDone ? "green" : "blue", processDone ? "已完成" : "进行中");
-      setScoreForecastMetric("scoreForecastKnowledgeTaskText", currentStep < 2 ? "等待处理记录核验完成" : knowledgeDone ? "21 份知识材料已完成重新匹配" : "已复核 " + knowledgeCount + " / 21 份知识材料");
+      setScoreForecastMetric("scoreForecastKnowledgeTaskText", currentStep < 2 ? "等待处理记录核验完成" : knowledgeDone ? total + " 份材料已完成复核" : "已复核 " + knowledgeCount + " / " + total + " 份材料");
       setScoreForecastTag("scoreForecastKnowledgeTaskStatus", currentStep < 2 ? "gray" : knowledgeDone ? "green" : "blue", currentStep < 2 ? "等待中" : knowledgeDone ? "已完成" : "进行中");
       setScoreForecastMetric("scoreForecastResultTaskText", currentStep < 3 ? "等待知识匹配完成" : "正在基于 " + matterCount + " 条事项刷新评分与结论");
       setScoreForecastTag("scoreForecastResultTaskStatus", currentStep < 3 ? "gray" : "blue", currentStep < 3 ? "等待中" : "进行中");
     }
 
-    function refreshScoreForecastResult(persist = true) {
-      one("#resultForecastScore").textContent = "86";
-      one("#businessForecastScore").textContent = "预测 8 分";
-      one("#businessReadinessTrack").style.width = "80%";
-      one("#businessReadinessValue").textContent = "80%";
-      const factor = one("#personMaterialFactor");
-      factor.className = "positive";
-      factor.querySelector("i").textContent = "+";
-      factor.querySelector("em").textContent = "项目人员证书及社保证明已补充";
-      one("#resultRecommendationText").textContent = "资格条件已满足，补充材料已纳入当前项目并完成重新匹配。最新预测商务评分提升 2 分，建议继续完善待 AI 处理事项并核实关键承诺。";
+    function refreshScoreForecastResult(result, persist) {
       const current = window.projectPrototype.currentProject;
-      if (current.workspaceProfile) {
-        one("#resultRecommendationText").textContent = "本次处理材料已纳入项目，最新预估分为 86 分；请继续核对资格证明、报价和关键承诺。";
-        factor.querySelector("em").textContent = "本次处理材料已纳入，其他材料待补充";
+      const { score, business, qualified, missing, materials: count } = result;
+      one("#resultForecastScore").textContent = score;
+      one("#businessForecastScore").textContent = "预测 " + business + " 分";
+      one("#businessReadinessTrack").style.width = business * 10 + "%";
+      one("#businessReadinessValue").textContent = business * 10 + "%";
+      const badge = one(".result-title-line .status-tag");
+      badge.textContent = missing ? "待补充材料" : "综合可行";
+      badge.className = "status-tag " + (missing ? "orange" : "green");
+      one(".result-title-line > strong").textContent = qualified ? "建议投标" : "建议完善后编制";
+      const quick = one(".forecast-quick-list > div:nth-child(2) strong");
+      quick.textContent = qualified ? "满足" : "待补充";
+      quick.className = qualified ? "green-text" : "matter-gap";
+      one(".readiness-row:first-child strong").textContent = qualified ? "100%" : "待补充";
+      one(".readiness-row:first-child .readiness-track b").style.width = qualified ? "100%" : "0%";
+      const attention = one(".readiness-list").previousElementSibling.querySelector(".status-tag");
+      attention.textContent = missing ? missing + " 项待补充" : "证明已齐全";
+      attention.className = "status-tag " + (missing ? "orange" : "green");
+      one(".readiness-row:last-child strong").textContent = result.coverage + "%";
+      one(".readiness-row:last-child .readiness-track b").style.width = result.coverage + "%";
+      const factors = all(".readiness-factor-list > span");
+      function factor(index, good, text) {
+        const node = factors[index];
+        node.className = good ? "positive" : "negative";
+        one("i", node).textContent = good ? "+" : "−";
+        one("em", node).textContent = text;
       }
-      if (persist && current.analysis) saveCurrentProject({ analysis: Object.assign({}, current.analysis, { forecastScore: 86, forecastAt: new Date().toISOString() }) });
+      factor(0, qualified, qualified ? "资格证明已核对" : "资格证明待补充或核验");
+      if (current.workspaceProfile) {
+        factor(1, count > 0, "本项目已关联 " + count + " 份响应材料");
+        factor(2, !missing, missing ? missing + " 项要求仍缺少有效证明" : "已核对所需证明材料");
+        factor(3, false, "报价及关键承诺仍需人工确认");
+      } else {
+        factor(1, result.cases > 0, "已核对 " + result.cases + " 份同类运维业绩证明");
+        factor(2, result.peopleDone, result.peopleDone ? "人员证书及社保证明已核对" : "项目人员证明尚未齐全");
+        factor(3, result.certsDone, result.certsDone ? "企业认证材料已核对" : "待补充 " + result.certificates);
+      }
+      one("#resultRecommendationText").textContent = (qualified ? "资格条件已满足。" : "请先核对并补齐资格证明。") +
+        (missing ? "仍有 " + missing + " 项投标事项缺少有效证明，请在事项列表核对材料缺口。" : "当前事项所需证明已齐全。") + "报价、偏离及关键承诺仍需人工确认。";
+      one(".result-evidence-line").textContent = "已解析 34 页 · 识别 93 项要求 · 关联 " + count + " 份响应材料 · 拆解 7 项评分因素";
+      if (persist && current.analysis) saveCurrentProject({ analysis: { ...current.analysis, forecastScore: score, forecastAt: new Date().toISOString() } });
+    }
+
+    function showPendingForecast() {
+      const current = materials.metrics();
+      const previous = forecastState.result || current;
+      refreshScoreForecastResult({ ...current, score: previous.score, business: previous.business }, false);
+      one(".forecast-primary > span").textContent = "上次预估分";
+    }
+    if (!forecastState.completedAt) {
+      if (forecastState.result) showPendingForecast();
+      else refreshScoreForecastResult(materials.metrics(), false);
     }
 
     function startScoreForecastSimulation(restoredAt) {
       const duration = 8000;
+      const total = materials.metrics().materials;
       const startedAt = forecastState.startedAt || Date.now();
       const refreshIcon = '<svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M18.2 9A7 7 0 0 0 6.1 6.6L4 9M5.8 15A7 7 0 0 0 17.9 17.4L20 15"/></svg>';
       const successIcon = '<svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/><circle cx="12" cy="12" r="9"/></svg>';
@@ -902,7 +817,7 @@
         const stepNames = { 1: "核验最新处理结果", 2: "重新匹配知识材料", 3: "重新计算预测得分", 4: "刷新综合投标结论" };
         const matterCount = Math.min(93, Math.round(93 * Math.min(1, ratio / .78)));
         const knowledgeRatio = Math.max(0, Math.min(1, (ratio - .18) / .5));
-        const knowledgeCount = Math.min(21, Math.round(21 * knowledgeRatio));
+        const knowledgeCount = Math.min(total, Math.round(total * knowledgeRatio));
         const factorRatio = Math.max(0, Math.min(1, (ratio - .52) / .35));
         const factorCount = Math.min(7, Math.round(7 * factorRatio));
         const remainingSeconds = Math.max(1, Math.ceil((duration * (1 - ratio)) / 1000));
@@ -910,11 +825,11 @@
         one("#scoreForecastStatusDescription").textContent = "当前执行第 " + currentStep + " / 4 步：" + stepNames[currentStep] + "。预计约 " + remainingSeconds + " 秒后完成。";
         setScoreForecastTag("scoreForecastStatusTag", "blue", "预测中 " + progress + "%");
         setScoreForecastMetric("scoreForecastMatterProgress", matterCount + " / 93", matterCount < 93 ? "正在复核第 " + Math.min(93, matterCount + 1) + " 条事项" : "93 条事项状态已完成复核");
-        setScoreForecastMetric("scoreForecastKnowledgeProgress", knowledgeCount + " / 21", knowledgeCount < 21 ? "正在重新匹配知识库和补充附件" : "知识材料已完成重新匹配");
+        setScoreForecastMetric("scoreForecastKnowledgeProgress", knowledgeCount + " / " + total, knowledgeCount < total ? "正在重新匹配知识库和补充附件" : "响应材料已完成复核");
         setScoreForecastMetric("scoreForecastFactorProgress", factorCount + " / 7", factorCount < 7 ? "正在计算商务、技术和报价影响" : "7 项评分因素已完成计算");
         setScoreForecastMetric("scoreForecastTimeProgress", "剩余约 " + remainingSeconds + " 秒", "任务在当前页面持续执行");
         updateScoreForecastSteps(currentStep);
-        updateScoreForecastTasks(currentStep, matterCount, knowledgeCount);
+        updateScoreForecastTasks(currentStep, matterCount, knowledgeCount, total);
       }
 
       function completeSimulation(completedAt) {
@@ -924,7 +839,9 @@
         scoreForecastCard.classList.add("completed");
         one("#scoreForecastStatusIcon").innerHTML = successIcon;
         one("#scoreForecastStatusTitle").textContent = "评分预测已更新";
-        one("#scoreForecastStatusDescription").textContent = "93 条投标事项已完成复核，补充材料已纳入预测，最新预估总分为 86 分。";
+        const result = completedAt && forecastState.result || materials.metrics();
+        const count = result.materials;
+        one("#scoreForecastStatusDescription").textContent = "93 条投标事项已完成复核，最新预估总分为 " + result.score + " 分，" + result.missing + " 项待补充或核验。";
         setScoreForecastTag("scoreForecastStatusTag", "green", "预测完成");
         all("[data-score-forecast-step]", scoreForecastCard).forEach(function (row) {
           row.classList.remove("current");
@@ -933,18 +850,20 @@
           status.textContent = "已完成";
         });
         setScoreForecastMetric("scoreForecastMatterProgress", "93 / 93", "93 条事项状态已完成复核");
-        setScoreForecastMetric("scoreForecastKnowledgeProgress", "21 / 21", "知识材料及补充附件已完成匹配");
+        setScoreForecastMetric("scoreForecastKnowledgeProgress", count + " / " + count, "知识材料及补充附件已完成匹配");
         setScoreForecastMetric("scoreForecastFactorProgress", "7 / 7", "7 项评分因素已完成计算");
         setScoreForecastMetric("scoreForecastTimeProgress", "约 8 秒", "本次预测已完成");
         setScoreForecastMetric("scoreForecastProcessTaskText", "处理记录和补充附件核验完成");
         setScoreForecastTag("scoreForecastProcessTaskStatus", "green", "已完成");
-        setScoreForecastMetric("scoreForecastKnowledgeTaskText", "21 份知识材料已完成重新匹配");
+        setScoreForecastMetric("scoreForecastKnowledgeTaskText", count + " 份响应材料已完成复核");
         setScoreForecastTag("scoreForecastKnowledgeTaskStatus", "green", "已完成");
         setScoreForecastMetric("scoreForecastResultTaskText", "总分、准备度和综合结论已完成刷新");
         setScoreForecastTag("scoreForecastResultTaskStatus", "green", "已完成");
         one("#scoreForecastCompletedAt").textContent = pad(now.getMonth() + 1) + "-" + pad(now.getDate()) + " " + pad(now.getHours()) + ":" + pad(now.getMinutes());
         one("#scoreForecastCompleteNote").classList.remove("hidden");
-        refreshScoreForecastResult(!completedAt);
+        forecastState.result = result;
+        refreshScoreForecastResult(result, !completedAt);
+        one(".forecast-primary > span").textContent = "投标预估分";
         rerunScoreButton.disabled = false;
         rerunScoreButton.classList.remove("is-processing");
         rerunScoreButton.querySelector("span:last-child").textContent = "重新预测评分";
@@ -955,7 +874,7 @@
           forecastState.startedAt = 0;
           forecastState.completedAt = now.getTime();
           window.BiddingDemoSession.saveModel(forecastStateKey, forecastState);
-          toast("评分预测已更新：84 分提升至 86 分");
+          window.showTransientToast("评分预测已更新，最新预估总分为 " + result.score + " 分", "success");
         }
       }
 
@@ -968,8 +887,8 @@
           completeSimulation();
         }
       }
-      tick();
       timer = window.setInterval(tick, 250);
+      tick();
     }
 
     confirmScoreForecast.addEventListener("click", function () {

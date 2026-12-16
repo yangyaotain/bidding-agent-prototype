@@ -16,7 +16,8 @@
   close.before(download);
   close.addEventListener("click", function () { window.close(); });
   document.body.classList.add("is-ai-attachment-preview");
-  meta.textContent = "AI 编辑助手 · 只读预览";
+  const analysisFile = query.get("context") === "tender-source" ? "招标要求来源" : query.get("context") === "response-material" ? "响应材料" : "";
+  meta.textContent = (analysisFile || "AI 编辑助手") + " · 只读预览";
 
   let zipLoader;
   const mebibyte = 1024 * 1024;
@@ -201,8 +202,16 @@
         const frame = document.createElement("iframe");
         frame.className = "attachment-preview-pdf";
         frame.title = file.name;
-        frame.src = url + "#view=FitH";
+        const page = Number(query.get("page"));
+        frame.src = url + (analysisFile && Number.isInteger(page) && page > 0 ? "#page=" + page + "&view=FitH" : "#view=FitH");
         canvas.replaceChildren(frame);
+      } else if ([".jpg", ".jpeg", ".png"].includes(extension)) {
+        const image = document.createElement("img");
+        image.alt = file.name;
+        image.style.maxWidth = "100%";
+        image.onerror = function () { needsDownload("无法读取图片，请下载原件查看。"); };
+        image.src = url;
+        canvas.replaceChildren(image);
       } else if ([".txt", ".csv", ".md", ".json"].includes(extension) && file.size <= 10 * mebibyte) {
         renderText(await file.text());
       } else if ([".xlsx", ".docx"].includes(extension) && file.size <= 20 * mebibyte) {
@@ -232,7 +241,7 @@
   const localFile = window.location.protocol === "file:";
   function unavailable() {
     setStatus("文件未加载", "notice");
-    showNotice("文件暂时无法打开", "请返回标书编制，重新点击会话中的附件卡片。");
+    showNotice("文件暂时无法打开", analysisFile ? "请返回解析结果，重新打开对应文件。" : "请返回标书编制，重新点击会话中的附件卡片。");
   }
   if (!opener || !/^[0-9a-f]{32}$/.test(token || "")) {
     unavailable();

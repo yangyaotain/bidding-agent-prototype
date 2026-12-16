@@ -1139,7 +1139,7 @@
       Array.from(event.target.files).forEach(function (file) {
         if (!/\.(pdf|doc|docx|xls|xlsx|zip|rar)$/i.test(file.name)) { unsupported.push(file.name); return; }
         if (ui.files.some(function (existing) { return existing.name === file.name; })) { duplicates.push(file.name); return; }
-        ui.files.push({ name: file.name, size: file.size < 1024 * 1024 ? Math.max(1, Math.round(file.size / 1024)) + " KB" : (file.size / 1024 / 1024).toFixed(2) + " MB", kind: "uploaded", selected: true, main: !ui.files.some(function (f) { return f.main && f.selected !== false; }) && /\.(pdf|doc|docx)$/i.test(file.name) });
+        ui.files.push({ name: file.name, sourceFile: window.BiddingDemoSession.fileHandle(file), size: file.size < 1024 * 1024 ? Math.max(1, Math.round(file.size / 1024)) + " KB" : (file.size / 1024 / 1024).toFixed(2) + " MB", kind: "uploaded", selected: true, main: !ui.files.some(function (f) { return f.main && f.selected !== false; }) && /\.(pdf|doc|docx)$/i.test(file.name) });
         added += 1;
       });
       const feedback = one("#opTransferFileFeedback");
