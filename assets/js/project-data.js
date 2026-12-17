@@ -108,11 +108,66 @@
     return (registry.archivedProjects || []).find(function (project) { return project.id === id; }) || null;
   }
   function sync() { window.BiddingProjectData.projects = all(); }
-  function save(id, patch) {
+  const terminationReasons = ["资格条件不满足", "投标竞争力不足", "商务条件不接受", "投标准备不足", "内部决策放弃", "招标项目取消或终止", "已超过投标截止时间", "其他原因"];
+  function terminated(project) { return project.status === "archived" && project.archiveType === "terminated"; }
+  function ledgerRecord(id) {
+    const records = window.BiddingLedgerData ? window.BiddingLedgerData.all() : read("biddingLedgerRecords", []);
+    return records.find(function (record) { return record.id === id; });
+  }
+  function canDiscard(project) {
+    if (project.status === "archived" || !["解析中", "解析结果", "招标文件"].includes(project.stage) ||
+        project.hasBidWork || project.lifecycle?.length || Object.keys(project.analysisHandling || {}).length || ledgerRecord(project.id)) return false;
+    const cache = window.BiddingDemoSession.sessionStorage;
+    return !["biddingBidVersions:v1:", "biddingBidDraft:v1:", "biddingWritingGeneration:v1:", "biddingManualQualityReview:v1:", "biddingQualityReview:v2:", "model:delivery:v1:"]
+      .some(function (key) { return cache.getItem(key + project.id); });
+  }
+  function eventFor(project, action) {
+    return { action, at: Date.now(), user: (window.AppCurrentUser || {}).name || project.owner,
+      stage: project.filesChanged ? "招标文件" : project.stage, progress: project.progress, status: project.status };
+  }
+  function terminate(id, reason, note) {
+    const project = get(id);
+    if (!project || project.status === "archived") throw new Error("项目状态已变化，请返回列表核对。");
+    if (!terminationReasons.includes(reason)) throw new Error("请选择终止原因");
+    note = String(note || "").trim();
+    if (reason === "其他原因" && !note) throw new Error("请填写具体终止原因");
+    const record = ledgerRecord(id);
+    const stop = Object.assign(eventFor(project, "终止归档"), { reason, note, revision: Boolean(record && !record.feeOnly) });
+    return save(id, { status: "archived", archiveType: "terminated", termination: stop,
+      lifecycle: (project.lifecycle || []).concat(stop) });
+  }
+  // Exclude time in the archive from the simulated task clocks.
+  function resumeTasks(id, stop) {
+    const cache = window.BiddingDemoSession.sessionStorage;
+    const resume = start => Date.now() - Math.max(0, stop.at - Number(start));
+    ["biddingParseStartedAt:", "biddingWritingStartedAt:"].forEach(function (key) {
+      const start = Number(cache.getItem(key + id));
+      if (start > 0) cache.setItem(key + id, String(resume(start)));
+    });
+    ["biddingWritingGeneration:v1:", "biddingQualityReview:v2:", "model:scoreForecast:v1:"].forEach(function (key) {
+      const state = JSON.parse(cache.getItem(key + id) || "null");
+      if (!state || !state.startedAt || state.completedAt) return;
+      state.startedAt = resume(state.startedAt);
+      cache.setItem(key + id, JSON.stringify(state));
+    });
+  }
+  function restore(id, stoppedAt) {
+    const project = get(id);
+    if (!project || !terminated(project) || project.termination.at !== stoppedAt) throw new Error("项目状态已变化，请返回列表核对。");
+    resumeTasks(id, project.termination);
+    return save(id, { status: project.termination.status, archiveType: "", termination: null,
+      lifecycle: project.lifecycle.concat(eventFor(project, "恢复项目")) }, true);
+  }
+  function save(id, patch, restoring) {
     const current = get(id);
     if (!current) throw new Error("项目不存在或已移除，请返回项目列表。");
+    if (terminated(current) && !restoring) throw new Error("项目已终止归档，请先恢复项目。");
     const next = normalize(Object.assign({}, current, copy(patch || {}), { id: id, updatedAt: new Date().toISOString() }));
-    if (patch && patch.filesChanged) Object.assign(next, { stage: "解析结果", status: "ongoing", stageDetail: "文件变更，待重新解析", progress: 38 });
+    if (next.status !== "archived") next.archiveType = "";
+    if (patch && patch.filesChanged) {
+      if (/编制|生成|审核|交付/.test(current.stage)) next.hasBidWork = true;
+      Object.assign(next, { stage: "解析结果", status: "ongoing", stageDetail: "文件变更，待重新解析", progress: 38 });
+    }
     if (next.opportunityId) {
       if (window.OpportunityStore) window.OpportunityStore.updateProject(id, next);
       else {
@@ -153,19 +208,36 @@
     } catch (error) { /* Unrelated sessions remain untouched. */ }
     return archived;
   }
-  function remove(id) {
-    const project = get(id); if (!project) return;
-    if (project.status !== "archived") throw new Error("请先完成正式交付归档，再删除项目工作区。");
+  function remove(id, discard) {
+    const project = get(id);
+    if (!project) return;
+    if (discard ? !canDiscard(project) : project.status !== "archived") throw new Error("项目状态已变化，当前不能删除。");
+    const stopped = terminated(project) && !project.termination.revision;
+    const removal = eventFor(project, discard ? "删除误建项目" : "删除项目工作区");
+    project.lifecycle = (project.lifecycle || []).concat(removal);
     // Keep formal assets independent of the editable workspace and opportunity link.
     const retained = read(registryKey, { projects: [], deleted: [] });
-    retained.archivedProjects = (retained.archivedProjects || []).filter(function (entry) { return entry.id !== id; }).concat(copy(project));
+    retained.archivedProjects = (retained.archivedProjects || []).filter(function (entry) { return entry.id !== id; }).concat(discard ? { id, lifecycle: [removal] } : copy(project));
     write(registryKey, retained);
-    if (window.BiddingLedgerData) write("biddingLedgerRecords", window.BiddingLedgerData.all());
+    if (!discard && !stopped && window.BiddingLedgerData) write("biddingLedgerRecords", window.BiddingLedgerData.all());
     if (project.opportunityId) {
       const mutate = function (state) {
         state.projects = state.projects.filter(function (entry) { return entry.id !== id; });
         const item = state.opportunities.find(function (entry) { return entry.id === project.opportunityId; });
-        if (item) { item.projectId = ""; item.review = "approved"; item.recheck = Boolean(item.recheck || item.approvedRevision !== item.revision); item.history.unshift({ action: "移除关联项目", note: "归档项目工作区已删除，正式归档成果、原投标决定和初评记录保留。", user: (window.AppCurrentUser || {}).name || project.owner, at: new Date().toISOString() }); }
+        if (item && item.projectId === id) {
+          item.projectId = "";
+          item.review = stopped ? "rejected" : "approved";
+          item.recheck = !stopped && Boolean(item.recheck || item.approvedRevision !== item.revision);
+          if (stopped) {
+            item.confirmedBy = removal.user;
+            item.confirmedAt = window.OpportunityStore?.stamp() || new Date().toLocaleString("sv-SE");
+            item.confirmedRuleRevision = state.rules[0].revision;
+            delete item.approvedRevision;
+          }
+          const note = stopped ? "项目 " + id + " 已终止并移除，原因：" + project.termination.reason + "。"
+            : discard ? "已删除误建项目 " + id + "，保留原投标决定。" : "归档项目工作区已删除，正式归档成果、原投标决定和初评记录保留。";
+          item.history.unshift({ action: stopped ? "放弃机会" : "移除关联项目", note, user: removal.user, at: window.OpportunityStore?.stamp() || new Date().toLocaleString("sv-SE") });
+        }
       };
       if (window.OpportunityStore) window.OpportunityStore.change(mutate);
       else { const state = opportunities(); mutate(state); write(opportunityKey, state); }
@@ -174,17 +246,18 @@
       registry.projects = registry.projects.filter(function (entry) { return entry.id !== id; });
       registry.deleted = (registry.deleted || []).concat(id); write(registryKey, registry);
     }
+    if (discard) clearSession([id]);
     sync();
   }
   function entry(project) {
     const stage = String(project.stage || "");
-    return project.filesChanged || project.status === "parsing" || stage === "解析中" ? "project-files.html" : /交付/.test(stage) || project.status === "archived" ? "project-delivery.html" : /质量/.test(stage) ? "project-quality.html" : /编制|生成/.test(stage) ? "project-writing.html" : "project-analysis.html";
+    return project.filesChanged || project.status === "parsing" || stage === "解析中" ? "project-files.html" : /交付/.test(stage) || (project.status === "archived" && !terminated(project)) ? "project-delivery.html" : /质量/.test(stage) ? "project-quality.html" : /编制|生成/.test(stage) ? "project-writing.html" : "project-analysis.html";
   }
   function deadlineState(project, now) {
     const raw = String(project.deadline || "").trim();
     const at = raw ? Date.parse(raw.replace(" ", "T") + (/[zZ]$|[+-]\d\d:\d\d$/.test(raw) ? "" : /^\d{4}-\d{2}-\d{2}$/.test(raw) ? "T23:59:59+08:00" : "+08:00")) : NaN;
     const remaining = at - (Number.isFinite(now) ? now : Date.now());
-    if (project.status === "archived") return { key: "archived", label: "已交付归档", tone: "gray", at: at };
+    if (project.status === "archived") return { key: "archived", label: terminated(project) ? "已终止归档" : "已交付归档", tone: "gray", at: at };
     if (!Number.isFinite(at)) return { key: "unknown", label: "截止时间待解析", tone: "gray", at: at };
     if (remaining <= 0) return { key: "closed", label: "投标已截止", tone: "gray", at: at };
     if (remaining <= 72 * 3600000) return { key: "near", label: "72 小时内投标截止", tone: "red", at: at };
@@ -199,7 +272,7 @@
     const current = entry(project).replace("project-", "").replace(".html", "");
     return order.indexOf(section) <= order.indexOf(current);
   }
-  window.BiddingProjectStore = { all: all, get: get, getArchived: getArchived, save: save, create: create, remove: remove, files: files, sourceSnapshot: sourceSnapshot, clearSession: clearSession, sync: sync, entry: entry, allowed: allowed, deadlineState: deadlineState, isUrgent: isUrgent };
+  window.BiddingProjectStore = { terminationReasons, terminated, terminate, restore, canDiscard, ledgerRecord, all: all, get: get, getArchived: getArchived, save: save, create: create, remove: remove, files: files, sourceSnapshot: sourceSnapshot, clearSession: clearSession, sync: sync, entry: entry, allowed: allowed, deadlineState: deadlineState, isUrgent: isUrgent };
 
   // Migrate the previous single-project cache once; opportunity records stay authoritative.
   try {

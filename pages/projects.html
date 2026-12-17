@@ -40,7 +40,7 @@
       </article>
       <article class="project-metric card">
         <div class="metric-symbol green"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M9 13h6"/><path d="m9 17 2 2 4-4"/></svg></div>
-        <div class="metric-copy"><span>已交付归档</span><strong id="archivedProjectMetric">4</strong><small>均已完成文件交付并进入投标台账</small></div>
+        <div class="metric-copy"><span>已归档</span><strong id="archivedProjectMetric">4</strong><small id="archiveBreakdown">交付归档 4 个，终止归档 0 个</small></div>
       </article>
     </section>
 
@@ -58,6 +58,11 @@
           <input id="projectSearch" type="search" placeholder="搜索项目名称、编号或采购人" autocomplete="off" />
         </label>
         <div class="filter-group">
+          <select class="toolbar-select hidden" id="archiveFilter" aria-label="按归档类型筛选">
+            <option value="all">全部归档类型</option>
+            <option value="delivery">交付归档</option>
+            <option value="terminated">终止归档</option>
+          </select>
           <select class="toolbar-select" id="stageFilter" aria-label="按当前阶段筛选">
             <option value="all">全部阶段</option>
             <option value="解析与研判">招标解析与研判</option>
@@ -110,12 +115,21 @@
       <button class="layer-close" type="button" data-close-layer aria-label="关闭弹窗"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </header>
     <div class="layer-body">
+      <div id="archiveChoices" class="archive-choices hidden">
+        <label><input type="radio" name="archiveMode" value="delivery" /><span><strong>交付归档</strong>核对正式版本、投标递交状态和知识沉淀范围。</span></label>
+        <label><input type="radio" name="archiveMode" value="terminated" /><span><strong>终止归档</strong>结束本次投标准备，保留已有资料和处理记录。</span></label>
+      </div>
       <div class="info-alert warning" id="projectActionAlert" style="margin-bottom:0">
         <svg viewBox="0 0 24 24"><path d="M10.3 3.8 2.7 17a2 2 0 0 0 1.8 3h15a2 2 0 0 0 1.8-3L13.7 3.8a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
         <div><strong id="projectActionMessage">请确认是否继续。</strong><span id="projectActionHint">操作完成后列表状态将同步更新。</span></div>
       </div>
+      <div id="terminationFields" class="termination-fields hidden">
+        <div class="form-field"><label for="terminationReason"><em>*</em>终止原因</label><select class="form-select" id="terminationReason"><option value="">请选择终止原因</option></select></div>
+        <div class="form-field"><label for="terminationNote"><em class="hidden" id="terminationRequired">*</em>补充说明</label><textarea class="form-textarea" id="terminationNote" maxlength="500" placeholder="请填写项目终止的具体情况"></textarea></div>
+      </div>
     </div>
     <footer class="layer-footer">
+      <button class="text-btn hidden" type="button" id="discardProject"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg></span><span>删除误建项目</span></button>
       <button class="ghost-btn" type="button" data-close-layer><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></span><span>取消</span></button>
       <button class="primary-btn project-action-confirm" id="confirmProjectAction" type="button"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg></span><span>确认</span></button>
     </footer>
@@ -127,6 +141,7 @@
   <script src="../assets/js/opportunity-store.js"></script>
   <script src="../assets/js/project-common.js"></script>
   <script src="../assets/js/ledger.js"></script>
+  <script src="../assets/js/bid-versioning.js"></script>
   <script src="../assets/js/projects.js"></script>
 </body>
 </html>

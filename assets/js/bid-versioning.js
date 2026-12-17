@@ -65,14 +65,14 @@
   function seedVersions(project) {
     const now = Date.now();
     const stage = String(project.stage || "");
-    const advanced = stage.indexOf("质量审核") !== -1 || stage.indexOf("交付") !== -1 || project.status === "archived";
+    const advanced = stage.indexOf("质量审核") !== -1 || stage.indexOf("交付") !== -1 || (project.status === "archived" && project.archiveType !== "terminated");
     if (!advanced) {
       return [
         createSeedVersion(project, 1, now - 70 * 60 * 1000, "完成技术标与商务标初稿，建立首次人工版本。")
       ];
     }
 
-    const delivered = stage.indexOf("交付") !== -1 || project.status === "archived";
+    const delivered = stage.indexOf("交付") !== -1 || (project.status === "archived" && project.archiveType !== "terminated");
     const latestReview = delivered
       ? { status: "approved", submittedAt: now - 32 * 60 * 1000, submittedBy: project.owner || "李明远", approvedAt: now - 12 * 60 * 1000, approvedBy: project.owner || "李明远" }
       : { status: "pending", submittedAt: now - 18 * 60 * 1000, submittedBy: project.owner || "李明远" };
@@ -83,7 +83,7 @@
       createSeedVersion(project, 4, now - 38 * 60 * 1000, "完成全部智能检查问题整改，形成当前送审版本。", { status: "passed", batch: 2, score: 98, updatedAt: now - 24 * 60 * 1000 }, latestReview)
     ];
     if (delivered) versions[versions.length - 1].isDeliveryVersion = true;
-    if (project.status === "archived") versions.forEach(function (version) { version.archiveStatus = "archived"; });
+    if ((project.status === "archived" && project.archiveType !== "terminated")) versions.forEach(function (version) { version.archiveStatus = "archived"; });
     return versions;
   }
 
@@ -162,6 +162,7 @@
   }
 
   function forkReason(project) {
+    if (window.BiddingProjectStore.get(projectId(project))?.termination) return "项目已终止归档，请先恢复项目";
     const versions = load(project);
     if (versions.some(function (v) { return v.check.status === "checking" && v.archiveStatus !== "archived"; })) return "智能检查进行中，请等待检查完成";
     if (versions.some(function (v) { return v.review.status === "pending" && v.archiveStatus !== "archived"; })) return "人工审核进行中，请先完成审核或退回修改";

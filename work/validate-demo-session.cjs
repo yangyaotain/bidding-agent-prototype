@@ -14,6 +14,7 @@ function context(local, session, type = "navigate", path = "projects.html", root
     performance: { getEntriesByType: () => [{ type }] }, setTimeout: () => 0, clearTimeout() {},
     addEventListener(name, handler) { (events[name] ||= []).push(handler); },
     document: { currentScript: { src: new URL("assets/js/prototype-session.js", root).href }, readyState: "loading", visibilityState: "visible",
+      getElementById() { return null; },
       body: { getAttribute: () => "dashboard", classList: { contains: () => false } },
       addEventListener(name, handler) { (documentEvents[name] ||= []).push(handler); } }
   };
@@ -65,6 +66,7 @@ function fileDatabase() {
   win.BiddingProjectStore.save(project.id, { status: "ongoing", stage: "标书编制", filesChanged: false });
   win.BiddingProjectStore.save(baselineProject.id, { stage: "交付归档", progress: 100 });
   const removed = win.BiddingProjectStore.all().find(item => !item.opportunityId && item.id !== baselineProject.id && item.id !== project.id);
+  win.BiddingProjectStore.terminate(removed.id, "内部决策放弃", "");
   win.BiddingProjectStore.remove(removed.id);
   win.KnowledgePrototypeData.companyRecords[0].name = "本轮修改后的资料";
   win.KnowledgePrototypeData.companyRecords[1].deleted = true;

@@ -9,7 +9,7 @@
 
   const requestedProjectId = new URLSearchParams(window.location.search).get("id");
   const project = window.BiddingProjectStore.get(requestedProjectId || window.BiddingProjectData.featuredProject.id);
-  if (!project) return;
+  if (!project || project.status === "archived") return;
   if (!window.BiddingProjectStore.allowed(project, "writing")) return;
   const storagePrefix = "biddingWordFlow:v1:" + (project.id || "BID-202601-001") + ":";
   const versionApi = window.BiddingBidVersions || null;

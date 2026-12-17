@@ -9,7 +9,7 @@
 
   const requestedProjectId = new URLSearchParams(window.location.search).get("id");
   const project = window.BiddingProjectStore.get(requestedProjectId || window.BiddingProjectData.featuredProject.id);
-  if (!project) return;
+  if (!project || project.status === "archived") return;
   if (!window.BiddingProjectStore.allowed(project, "quality")) return;
   const projectId = project.id || "BID-202601-001";
   const versionApi = window.BiddingBidVersions || null;
@@ -230,7 +230,7 @@
   function reviewIsCurrent() {
     const current = versionApi && versionApi.find(versionApi.load(project), state.review.versionId);
     const latestProject = window.BiddingProjectStore.get(projectId);
-    if (!current || current.review.status !== "pending" || !latestProject || latestProject.stage !== "质量审核") {
+    if (!current || current.review.status !== "pending" || !latestProject || latestProject.status === "archived" || latestProject.stage !== "质量审核") {
       if (window.showToast) window.showToast("当前送审状态已变化，请返回项目查看最新版本", "warning");
       return false;
     }

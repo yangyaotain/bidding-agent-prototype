@@ -52,15 +52,6 @@
     });
   }
 
-  function resultDefinition(result) {
-    const map = {
-      pending: { label: "结果待公布", tone: "orange" },
-      won: { label: "已中标", tone: "green" },
-      lost: { label: "未中标", tone: "gray" }
-    };
-    return map[result] || map.pending;
-  }
-
   function reviewDefinition(record) {
     if (record.result === "pending") return { label: "待结果", tone: "gray" };
     if (record.reviewStatus === "已完成") return { label: "已完成", tone: "green" };
@@ -371,8 +362,9 @@
   }
 
   function renderRecord(record) {
-    const result = resultDefinition(record.result);
-    const review = reviewDefinition(record);
+    const submitted = record.submission === "submitted";
+    const result = window.BiddingLedgerData.resultStatus(record);
+    const review = submitted ? reviewDefinition(record) : { label: "暂不复盘", tone: "gray" };
     const fees = feeSummary(record);
     const feeAmounts = feeTotals(record);
     const archiveVersions = Array.isArray(record.archiveVersions) ? record.archiveVersions : [];
@@ -386,12 +378,13 @@
     setText("ledgerDetailPageTitle", record.name);
     setText("ledgerDetailPageMeta", record.id + " · " + record.purchaser);
     setText("ledgerOverviewProjectName", record.name);
-    setText("ledgerOverviewDescription", record.id + " · " + record.purchaser + " · 已完成正式交付归档");
+    setText("ledgerOverviewDescription", record.id + " · " + record.purchaser + " · 已完成正式交付归档 · " + window.BiddingLedgerData.submissionText(record));
     setTag("ledgerOverviewResult", result);
     setTag("ledgerOverviewFee", fees);
     setTag("ledgerOverviewReview", review);
-    setText("ledgerSummaryBidDate", record.bidDateText);
-    setText("ledgerSummaryBidAmount", formatAmount(record.bidAmount));
+    setText("ledgerSummaryBidDate", record.submittedAt?.replace("T", " ") || record.bidDateText);
+    document.getElementById("ledgerSummaryBidDate").nextElementSibling.textContent = record.submittedAt ? "实际递交时间" : "投标截止时间";
+    setText("ledgerSummaryBidAmount", record.bidAmount === "" ? "待确认" : formatAmount(record.bidAmount));
     setText("ledgerSummaryScore", record.score === "" ? "待公布" : Number(record.score).toFixed(2) + " 分 / 第 " + record.rank + " 名");
     setText("ledgerSummaryOwner", record.owner);
 
@@ -435,6 +428,20 @@
     setText("reviewExperience", reviewData.experience || "尚未填写。");
     setText("reviewActionCount", "共 " + reviewActions.length + " 项");
     renderReviewActions(reviewActions);
+    if (["failed", "invalid"].includes(record.result)) {
+      setText("bidResultWinner", "—");
+      setText("bidResultWinningAmount", "—");
+      if (record.score === "") {
+        setText("ledgerSummaryScore", "—");
+        setText("bidResultScore", "—");
+      }
+      if (record.rank === "") setText("bidResultRank", "—");
+    }
+    if (!submitted) {
+      ["ledgerSummaryScore", "bidResultDate", "bidResultScore", "bidResultRank", "bidResultWinner", "bidResultWinningAmount", "bidResultSource", "reviewDueDate", "reviewCompletedAt"].forEach(id => setText(id, "—"));
+      setText("bidResultRemark", window.BiddingLedgerData.submissionText(record));
+      setText("reviewSummary", "仅已递交且公布结果的项目参与复盘。");
+    }
   }
 
   function showDownloadNotice(message) {
@@ -874,7 +881,7 @@
   function init() {
     initReturnLinks();
     const record = loadRecord();
-    if (!record) {
+    if (!record || record.feeOnly) {
       document.getElementById("ledgerDetailContent").classList.add("hidden");
       document.getElementById("ledgerDetailNotFound").classList.remove("hidden");
       return;

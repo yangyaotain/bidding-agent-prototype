@@ -6,7 +6,9 @@
   let activeFilter = ["all", "ongoing", "deadline", "archived", "active"].includes(entryParams.get("filter")) ? entryParams.get("filter") : "all";
   let currentPage = 1;
   const pageSize = 10;
-  let pendingProjectId = "";
+  const store = window.BiddingProjectStore;
+  const byId = id => document.getElementById(id);
+  let pendingProject = null;
   let pendingAction = "";
 
   const icons = {
@@ -21,7 +23,7 @@
 
   function listStage(project) {
     const page = window.BiddingProjectStore.entry(project);
-    if (page === "project-files.html") return project.status === "parsing" ? "解析中" : "招标文件";
+    if (page === "project-files.html") return project.status === "parsing" || project.stage === "解析中" ? "解析中" : "招标文件";
     return { "project-analysis.html": "解析结果", "project-writing.html": "标书编制", "project-quality.html": "质量审核", "project-delivery.html": "交付归档" }[page];
   }
 
@@ -46,6 +48,8 @@
       const node = document.getElementById(entry[0]);
       if (node) node.textContent = String(entry[1]);
     });
+    const stopped = projects.filter(store.terminated).length;
+    byId("archiveBreakdown").textContent = "交付归档 " + (counts.archived - stopped) + " 个，终止归档 " + stopped + " 个";
     const near = projects.filter(function (project) { return window.BiddingProjectStore.isUrgent(project); }).sort(function (left, right) { return window.BiddingProjectStore.deadlineState(left).at - window.BiddingProjectStore.deadlineState(right).at; });
     const hint = document.getElementById("deadlineProjectHint");
     if (hint) hint.textContent = near.length ? "最早截止 " + near[0].deadline : "当前无 72 小时内截标的项目";
@@ -62,7 +66,9 @@
       (activeFilter === "deadline" && window.BiddingProjectStore.isUrgent(project)) ||
       (activeFilter === "archived" && project.status === "archived");
     const stageMatch = stage === "all" || (stage === "解析与研判" ? ["project-files.html", "project-analysis.html"].includes(projectEntryPage(project)) : listStage(project) === stage);
-    return filterMatch && (!query || searchable.indexOf(query) !== -1) && stageMatch && (owner === "all" || project.owner === owner);
+    const type = byId("archiveFilter").value;
+    const typeMatch = activeFilter !== "archived" || type === "all" || (project.archiveType || "delivery") === type;
+    return typeMatch && filterMatch && (!query || searchable.indexOf(query) !== -1) && stageMatch && (owner === "all" || project.owner === owner);
   }
 
   function projectEntryPage(project) {
@@ -94,20 +100,23 @@
       '<span class="table-amount-pending">待解析</span>' :
       '<strong class="table-amount amount-text">' + project.budget + "</strong>";
     const entryHref = projectEntryPage(project) + "?id=" + encodeURIComponent(project.id);
+    const stopped = store.terminated(project);
+    const archived = project.status === "archived";
     const stateAction = project.status === "archived" ?
       '<button class="project-row-action-btn danger" type="button" data-project-action="delete"><span class="btn-icon">' + icons.trash + '</span><span>删除</span></button>' :
-      '<button class="project-row-action-btn" type="button" data-project-action="archive"' + (project.stage !== "交付归档" ? ' disabled title="完成质量审核和交付确认后可归档"' : '') + '><span class="btn-icon">' + icons.archive + '</span><span>归档</span></button>';
-    const actionContent = '<a class="project-entry-btn compact-btn" href="' + entryHref + '"><span class="btn-icon">' + icons.enter + '</span><span>进入项目</span></a>' + stateAction;
-    const stageTone = project.status === "archived" ? "gray" : "blue";
-    const displayStage = listStage(project);
+      '<button class="project-row-action-btn" type="button" data-project-action="archive"><span class="btn-icon">' + icons.archive + '</span><span>归档</span></button>';
+    const actionContent = '<a class="project-entry-btn compact-btn" href="' + entryHref + '"><span class="btn-icon">' + icons.enter + '</span><span>' + (archived ? "查看项目" : "进入项目") + '</span></a>' + stateAction;
+    const stageTone = stopped ? "gray" : archived ? "green" : "blue";
+    const displayStage = stopped ? "终止归档" : listStage(project);
+    const detail = stopped ? listStage(project) + " · " + project.termination.reason : projectStageDetail(project);
     return [
       '<tr data-project-id="' + project.id + '">',
       '<td><div class="table-primary"><div><strong title="' + project.name + '">' + project.name + "</strong>" + projectSubline + "</div></div></td>",
       '<td><strong class="purchaser-name" title="' + project.purchaser + '">' + project.purchaser + '</strong></td>',
       "<td>" + budgetContent + "</td>",
       '<td><div class="cell-stack"><strong' + urgentClass + '>' + project.deadline + '</strong><span' + urgentClass + '>' + project.deadlineText + '</span></div></td>',
-      '<td><div class="stage-cell"><span class="status-tag ' + stageTone + '">' + displayStage + '</span><small>' + projectStageDetail(project) + '</small></div></td>',
-      '<td><div class="table-progress"><span class="table-progress-track"><b style="width:' + project.progress + '%"></b></span><b>' + project.progress + '%</b></div></td>',
+      '<td><div class="stage-cell"><span class="status-tag ' + stageTone + '">' + displayStage + '</span><small title="' + detail + '">' + detail + '</small></div></td>',
+      '<td><div class="table-progress' + (stopped ? " stopped" : "") + '"><span class="table-progress-track"><b style="width:' + project.progress + '%"></b></span><b>' + project.progress + '%</b></div></td>',
       '<td><div class="owner-cell"><span class="person-avatar">' + project.owner.slice(0, 1) + '</span><span>' + project.owner + '</span></div></td>',
       '<td><div class="row-actions project-list-actions">' + actionContent + '</div></td>',
       '</tr>'
@@ -115,6 +124,7 @@
   }
 
   function renderProjects() {
+    byId("archiveFilter").classList.toggle("hidden", activeFilter !== "archived");
     const filtered = projects.filter(projectMatches);
     const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
     if (currentPage > totalPages) currentPage = totalPages;
@@ -146,40 +156,94 @@
     pagination.innerHTML = buttons.join("");
   }
 
-  function openActionModal(projectId, action) {
-    const project = projects.find(function (item) { return item.id === projectId; });
-    if (!project) return;
-    pendingProjectId = projectId;
+  function deliveryReady(project) {
+    if (project.stage !== "交付归档" || !store.allowed(project, "delivery")) return false;
+    const api = window.BiddingBidVersions;
+    const versions = api.load(project);
+    const version = api.find(versions, api.getDraftBase(project, versions));
+    return version && version.check.status === "passed" && version.review.status === "approved" && version.archiveStatus !== "archived";
+  }
+
+  function showAction(action) {
     pendingAction = action;
-    const isDelete = action === "delete";
-    document.getElementById("projectActionTitle").textContent = isDelete ? "删除已归档项目" : "归档项目";
-    document.getElementById("projectActionDescription").textContent = isDelete ? "删除项目工作区，正式归档记录继续保留。" : "进入交付归档，核对正式版本及知识沉淀范围。";
-    document.getElementById("projectActionMessage").textContent = (isDelete ? "确认删除“" : "确认归档“") + project.name + '”？';
-    document.getElementById("projectActionHint").textContent = isDelete ? "项目将从列表移除；台账、结果凭证、费用及归档文件保留，来源机会解除关联并保留原投标决定。" : "请在交付页完成正式归档确认，归档前仍需满足智能检查、人工审核和知识范围确认条件。";
-    document.getElementById("projectActionAlert").className = "info-alert " + (isDelete ? "danger" : "warning");
-    const confirm = document.getElementById("confirmProjectAction");
-    confirm.className = "primary-btn project-action-confirm" + (isDelete ? " danger" : "");
-    confirm.querySelector("span:last-child").textContent = isDelete ? "确认删除" : "前往交付归档";
+    const project = pendingProject;
+    const stopped = store.terminated(project);
+    const discard = action === "discard";
+    const remove = discard || action === "delete";
+    const stop = action === "terminated";
+    const previous = store.ledgerRecord(project.id);
+    const revision = previous && !previous.feeOnly;
+    const choices = !remove && deliveryReady(project);
+    byId("archiveChoices").classList.toggle("hidden", !choices);
+    byId("terminationFields").classList.toggle("hidden", !stop);
+    byId("discardProject").classList.toggle("hidden", !stop || !store.canDiscard(project));
+    byId("projectActionTitle").textContent = discard ? "删除误建项目" : remove ? "删除已归档项目" : choices ? "项目归档" : stop ? "终止项目并归档" : "交付归档";
+    byId("projectActionDescription").textContent = project.id + " · " + project.owner + " · " + listStage(project) + " " + project.progress + "%";
+    byId("projectActionMessage").textContent = remove ? "确认删除“" + project.name + "”？" : project.name;
+    let hint = "请在交付归档页核对正式版本和递交状态，确认归档后更新台账。";
+    if (stop) hint = revision ? "仅终止本次修订，原交付批次、投标结果和费用继续保留。可在已归档中恢复本次修订。" :
+      "终止后停止当前任务，保留已有文件和处理记录。不新增正式投标记录，不自动沉淀知识。可在已归档项目中恢复。";
+    if (remove) {
+      hint = discard ? "项目及临时资料将从工作区移除，无法恢复。请确认该项目为重复或错误建项。" :
+        stopped ? "移除后不可恢复。保留终止原因、操作记录及已有费用和归档成果。" : "移除项目工作区，保留台账、正式文件、结果凭证、费用和已沉淀资料。";
+      if (project.opportunityId) hint += stopped && !project.termination.revision ? "来源机会将标记为已放弃。" : "来源机会将解除关联，保留原投标决定。";
+    }
+    byId("projectActionHint").textContent = hint;
+    byId("projectActionAlert").className = "info-alert" + (remove ? " danger" : stop ? " warning" : "");
+    const confirm = byId("confirmProjectAction");
+    confirm.classList.toggle("danger", remove || stop);
+    confirm.querySelector("span:last-child").textContent = remove ? "确认删除" : stop ? "确认终止并归档" : "前往交付归档";
+  }
+
+  function openActionModal(projectId, action) {
+    window.OpportunityStore.refresh();
+    pendingProject = store.get(projectId);
+    if (!pendingProject || (action === "delete") !== (pendingProject.status === "archived")) {
+      refreshList(); window.showToast("项目状态已变化，请核对后重新操作", "warning"); return;
+    }
+    byId("terminationReason").value = "";
+    byId("terminationNote").value = "";
+    byId("terminationRequired").classList.add("hidden");
+    document.querySelector('[name="archiveMode"][value="delivery"]').checked = true;
+    showAction(action === "delete" ? "delete" : deliveryReady(pendingProject) ? "delivery" : "terminated");
     window.projectPrototype.openLayer("projectActionModal");
+  }
+
+  function refreshList() {
+    loadPendingProject();
+    updateProjectCounts();
+    renderProjects();
   }
 
   function confirmProjectAction() {
     try {
-      if (pendingAction === "archive") {
-        const project = window.BiddingProjectStore.get(pendingProjectId);
-        if (!project || !window.BiddingProjectStore.allowed(project, "delivery")) throw new Error("请先完成当前版本的质量审核。");
-        window.location.href = "project-delivery.html?id=" + encodeURIComponent(pendingProjectId);
+      window.OpportunityStore.refresh();
+      const id = pendingProject.id;
+      const project = store.get(id);
+      if (!project || JSON.stringify(project) !== JSON.stringify(pendingProject)) {
+        window.projectPrototype.closeLayers(); refreshList();
+        throw new Error("项目状态已变化，请核对后重新操作。");
+      }
+      if (pendingAction === "delivery") {
+        if (!deliveryReady(project)) throw new Error("请先完成当前版本的质量审核。");
+        window.location.href = "project-delivery.html?id=" + encodeURIComponent(id);
         return;
       }
-      window.BiddingProjectStore.remove(pendingProjectId);
-      projects = window.BiddingProjectStore.all();
-      window.projectPrototype.closeLayers(); updateProjectCounts(); renderProjects();
-      if (window.showToast) window.showToast(pendingAction === "delete" ? "已删除归档项目" : "项目已归档");
-      pendingProjectId = ""; pendingAction = "";
-    } catch (error) { if (window.showToast) window.showToast(error.message, "warning"); }
+      if (pendingAction === "terminated") {
+        store.terminate(id, byId("terminationReason").value, byId("terminationNote").value);
+      } else store.remove(id, pendingAction === "discard");
+      window.projectPrototype.closeLayers();
+      refreshList();
+      window.showToast(pendingAction === "terminated" ? "项目已终止归档，可在已归档中查看" : "项目工作区已删除");
+    } catch (error) { window.showToast(error.message, "warning"); }
   }
 
   function initEvents() {
+    store.terminationReasons.forEach(reason => byId("terminationReason").add(new Option(reason, reason)));
+    byId("archiveChoices").addEventListener("change", event => showAction(event.target.value));
+    byId("terminationReason").addEventListener("change", event => byId("terminationRequired").classList.toggle("hidden", event.target.value !== "其他原因"));
+    byId("discardProject").addEventListener("click", () => showAction("discard"));
+    window.addEventListener("focus", () => { window.OpportunityStore.refresh(); refreshList(); });
     document.querySelectorAll("[data-project-filter]").forEach(function (button) {
       button.addEventListener("click", function () {
         window.BiddingQuery.apply("projectSearch");
@@ -189,9 +253,10 @@
         renderProjects();
       });
     });
-    window.BiddingQuery.bind("projectSearch", ["stageFilter", "ownerFilter"], function () { currentPage = 1; renderProjects(); }, "resetProjectFilters");
+    window.BiddingQuery.bind("projectSearch", ["stageFilter", "ownerFilter", "archiveFilter"], function () { currentPage = 1; renderProjects(); }, "resetProjectFilters");
     document.getElementById("resetProjectFilters").addEventListener("click", function () {
       activeFilter = "all";
+      byId("archiveFilter").value = "all";
       currentPage = 1;
       document.getElementById("projectSearch").value = "";
       document.getElementById("stageFilter").value = "all";

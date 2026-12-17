@@ -12,7 +12,7 @@
 
   const requestedProjectId = new URLSearchParams(window.location.search).get("id");
   let currentProject = window.BiddingProjectStore.get(requestedProjectId || window.BiddingProjectData.featuredProject.id);
-  if (!currentProject) return;
+  if (!currentProject || window.BiddingProjectStore.terminated(currentProject)) return;
   if (!window.BiddingProjectStore.allowed(currentProject, "delivery")) return;
   const versionApi = window.BiddingBidVersions || null;
   let bidVersions = versionApi ? versionApi.load(currentProject) : [];
@@ -53,10 +53,13 @@
     bidVersions = versionApi.load(currentProject);
     const latestProject = window.BiddingProjectStore.get(currentProject.id);
     const version = selectedDeliveryVersion();
-    if (!latestProject || latestProject.stage !== "交付归档" || !version || version.id !== returnVersionId || versionApi.forkReason(currentProject)) { toast("交付状态已变化，请返回项目查看最新版本", "warning"); return; }
+    if (!latestProject || window.BiddingProjectStore.terminated(latestProject) || latestProject.stage !== "交付归档" || !version || version.id !== returnVersionId || versionApi.forkReason(currentProject)) { toast("交付状态已变化，请返回项目查看最新版本", "warning"); return; }
     const documents = currentProject.workspaceProfile ? window.ProjectWorkspaceData.documents(currentProject) : window.BidDocumentFlowData;
     versionApi.ensureSnapshots(currentProject, documents);
-    if (archiveCompleted) upsertLedgerRecord(true);
+    if (archiveCompleted) {
+      try { upsertLedgerRecord(true); }
+      catch (error) { toast("原归档记录保存失败，暂无法退回修改", "warning"); return; }
+    }
     const snapshots = {};
     ["technical", "business"].forEach(function (id) { snapshots[id] = versionApi.loadSnapshot(currentProject, version.id, id) || documents[id].pages.map(function (page) { return page.html; }); });
     const result = versionApi.startRevision(currentProject, version.id, reason, "delivery", snapshots);
@@ -289,7 +292,7 @@
     });
   }
 
-  function upsertLedgerRecord(retainExisting) {
+  function upsertLedgerRecord(retainExisting, submission) {
     const storageKey = "biddingLedgerRecords";
     let stored = [];
     try {
@@ -298,7 +301,7 @@
     } catch (error) {
       stored = [];
     }
-    const bidDateText = currentProject.deadline || "2026-07-20 09:30";
+    const bidDateText = currentProject.deadline || "待核对";
     const bidDate = bidDateText.slice(0, 10);
     const existingIndex = stored.findIndex(function (record) { return record.id === currentProject.id; });
     const existing = existingIndex === -1 ? null : stored[existingIndex];
@@ -329,21 +332,26 @@
         };
       }),
       archiveOperator: versionApi.operator(),
-      bidAmount: currentProject.workspaceProfile ? "" : currentProject.id === "BID-202601-001" ? 59.76 : numericAmount(currentProject.budget),
+      bidAmount: currentProject.id === "BID-202601-001" ? 59.76 : "",
       owner: currentProject.owner || "李明远",
       archiveFiles: archiveFilesFromPage(),
       knowledgeItems: knowledgeItemsForLedger()
     };
     const previous = existing || (window.BiddingLedgerData && window.BiddingLedgerData.all().find(function (r) { return r.id === currentProject.id; })) || {};
+    Object.assign(baseRecord, submission || {
+      submission: previous.submission || (previous.archiveDate ? "submitted" : "awaiting"),
+      submittedAt: previous.submittedAt || "", skipReason: previous.skipReason || ""
+    }, { feeOnly: false });
     if (previous.bidAmount !== undefined) baseRecord.bidAmount = previous.bidAmount;
     if (retainExisting && previous.archiveDate) { baseRecord.archiveDate = previous.archiveDate; baseRecord.archiveTime = previous.archiveTime; baseRecord.archiveOperator = previous.archiveOperator; }
     if (retainExisting && previous.knowledgeItems) baseRecord.knowledgeItems = previous.knowledgeItems;
+    const archivedProject = Object.assign({}, currentProject, { status: "archived", archiveType: "delivery", progress: 100 });
     const batches = Array.isArray(previous.archiveBatches) ? previous.archiveBatches.slice() : [];
-    if (!batches.length && previous.archiveVersion && !retainExisting) batches.push({ id: currentProject.id + "-ARCH-BASE", at: previous.archiveTime, operator: previous.archiveOperator, deliveryVersionId: previous.deliveryVersionId, archiveVersion: previous.archiveVersion, archiveVersions: previous.archiveVersions, archiveFiles: previous.archiveFiles, knowledgeItems: previous.knowledgeItems, project: Object.assign({}, currentProject) });
+    if (!batches.length && previous.archiveVersion && !retainExisting) batches.push({ id: currentProject.id + "-ARCH-BASE", at: previous.archiveTime, operator: previous.archiveOperator, deliveryVersionId: previous.deliveryVersionId, archiveVersion: previous.archiveVersion, archiveVersions: previous.archiveVersions, archiveFiles: previous.archiveFiles, knowledgeItems: previous.knowledgeItems, project: archivedProject });
     const submitted = deliveryVersion && versionApi.reviewHistory(deliveryVersion).filter(function (event) { return event.action === "提交审核"; }).pop();
     const round = submitted ? submitted.round : 1;
     const batchId = currentProject.id + "-ARCH-" + (deliveryVersion ? deliveryVersion.id : "BASE") + "-R" + round;
-    if (!batches.some(function (batch) { return batch.id === batchId; })) batches.push(Object.assign({}, baseRecord, { id: batchId, reviewRound: round, at: baseRecord.archiveTime, operator: baseRecord.archiveOperator, project: Object.assign({}, currentProject) }));
+    if (!batches.some(function (batch) { return batch.id === batchId; })) batches.push(Object.assign({}, baseRecord, { id: batchId, reviewRound: round, at: baseRecord.archiveTime, operator: baseRecord.archiveOperator, project: archivedProject }));
     const next = Object.assign({
       result: "pending",
       resultDate: "",
@@ -354,12 +362,12 @@
       reviewStatus: "待结果",
       reviewTone: "gray",
       source: "",
-      remark: "已完成正式文件交付，等待采购结果公告。",
+      remark: "",
       resultFiles: []
     }, previous, baseRecord, { archiveBatches: batches });
     if (existingIndex === -1) stored.push(next);
     else stored[existingIndex] = next;
-    try { window.BiddingDemoSession.localStorage.setItem(storageKey, JSON.stringify(stored)); } catch (error) { /* storage unavailable */ }
+    window.BiddingDemoSession.localStorage.setItem(storageKey, JSON.stringify(stored));
   }
 
   function knowledgeItems() {
@@ -523,8 +531,37 @@
     }
   }
 
+  let readSubmission;
+  let previousSubmission;
+  function existingLedger() {
+    return window.BiddingLedgerData.all().find(record => record.id === currentProject.id && !record.feeOnly);
+  }
+  function deliveryFacts(record, submission, editing) {
+    const amount = record?.bidAmount ?? (currentProject.id === "BID-202601-001" ? 59.76 : "");
+    const result = record && record.result !== "pending" ? window.BiddingLedgerData.resultStatus(record).label :
+      submission === "submitted" ? "结果待公布" : submission === "skipped" ? "未递交" : "待递交";
+    const facts = [currentProject.name, currentProject.id, currentProject.purchaser, currentProject.deadline,
+      currentProject.owner, amount === "" ? "待确认" : (Number(amount) * 10000).toLocaleString("zh-CN") + " 元",
+      currentProject.workspaceProfile ? "待确认" : "6%", result, currentProject.workspaceProfile ? "待确认" : "90 日"];
+    all(editing ? "#deliveryArchiveConfirmModal .archive-fact-grid" : ".archive-fact-grid").forEach(grid => {
+      all("strong", grid).forEach((node, index) => { node.textContent = facts[index] || "待确认"; });
+    });
+    if (editing) return;
+    const files = one(".archive-confirm-file-list:not(.knowledge-confirm-file-list)");
+    files.innerHTML = currentProject.files.map(file => '<div>' + window.BiddingFileIcons.markup(file.name, "compact-file-icon") +
+      '<div><strong>' + escapeHtml(file.name) + '</strong><small>' + escapeHtml(file.size) + ' · V' + (Number(file.version) || 1) +
+      '</small></div><span class="status-tag blue">' + (file.main ? "主文件" : "附件") + '</span></div>').join("");
+    files.closest("section").querySelector("header .status-tag").textContent = currentProject.files.length + " 份文件";
+  }
+  function submissionKey(record) {
+    return JSON.stringify([record?.submission, record?.submittedAt, record?.skipReason, record?.result, record?.archiveTime]);
+  }
+
   function openArchiveConfirm() {
     if (archiveCompleted) return;
+    const previous = existingLedger();
+    previousSubmission = submissionKey(previous);
+    readSubmission = window.BiddingLedgerData.submissionForm(previous, currentProject.deadline, state => deliveryFacts(previous, state, true));
     const counts = renderKnowledgeState();
     renderDeliveryVersionState();
     confirmVersionId = (selectedDeliveryVersion() || {}).id || "";
@@ -537,26 +574,38 @@
     bidVersions = versionApi.load(currentProject);
     const latestProject = window.BiddingProjectStore.get(currentProject.id);
     const candidate = selectedDeliveryVersion();
-    if (!latestProject || latestProject.stage !== "交付归档" || !candidate || candidate.id !== confirmVersionId || candidate.review.status !== "approved" || candidate.check.status !== "passed" || candidate.archiveStatus === "archived") {
+    if (!latestProject || window.BiddingProjectStore.terminated(latestProject) || latestProject.stage !== "交付归档" || !candidate || candidate.id !== versionApi.getDraftBase(currentProject, bidVersions) || candidate.id !== confirmVersionId || candidate.review.status !== "approved" || candidate.check.status !== "passed" || candidate.archiveStatus === "archived") {
       toast("请先完成本次版本的智能检查和人工质量审核", "warning"); return;
     }
+    if (previousSubmission !== submissionKey(existingLedger())) {
+      toast("台账已更新，请关闭后重新核对递交信息", "warning"); return;
+    }
+    const submission = readSubmission();
+    if (!submission) return;
     const beforeArchive = knowledgeCounts();
     if (beforeArchive.pending) {
       renderArchiveConfirmState(beforeArchive);
       return;
     }
+    const beforeVersions = bidVersions;
     const deliveryVersion = selectedDeliveryVersion();
     if (versionApi && deliveryVersion) {
       versionApi.ensureSnapshots(currentProject, currentProject.workspaceProfile ? window.ProjectWorkspaceData.documents(currentProject) : window.BidDocumentFlowData);
       bidVersions = versionApi.archiveAll(currentProject, deliveryVersion.id);
-      renderDeliveryVersionState();
     }
+    try { upsertLedgerRecord(false, submission); }
+    catch (error) {
+      versionApi.save(currentProject, beforeVersions);
+      bidVersions = beforeVersions;
+      toast("归档资料保存失败，请核对存储空间后重试", "warning"); return;
+    }
+    renderDeliveryVersionState();
     archiveCompleted = true;
     const counts = renderKnowledgeState();
     renderArchiveCompletion(counts);
     saveKnowledgeState();
-    saveProject({ stage: "交付归档", stageDetail: (deliveryVersion ? deliveryVersion.number + " " : "") + "已完成正式交付，全部标书版本已归档", progress: 100, status: "archived", deadlineText: "已完成交付" });
-    upsertLedgerRecord();
+    saveProject({ stage: "交付归档", stageDetail: (deliveryVersion ? deliveryVersion.number + " " : "") + "已完成正式交付，全部标书版本已归档", progress: 100, status: "archived", archiveType: "delivery", deadlineText: "已完成交付" });
+    deliveryFacts(existingLedger(), submission.submission);
     depositKnowledge(deliveryVersion);
     if (window.projectPrototype) window.projectPrototype.closeLayers();
     toast("交付归档已完成，" + bidVersions.length + " 个标书版本及台账记录已保存", "success");
@@ -598,6 +647,8 @@
       });
     }
     renderDeliveryVersionState();
+    const record = existingLedger();
+    deliveryFacts(record, record?.submission || "awaiting");
     knowledgeItems().forEach(function (item, index) {
       if (["pending", "confirmed", "canceled"].includes(deliveryState.knowledge[index])) item.setAttribute("data-state", deliveryState.knowledge[index]);
     });

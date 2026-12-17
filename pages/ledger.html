@@ -29,7 +29,7 @@
     <section class="project-metrics ledger-metrics" aria-label="年度投标台账概览">
       <article class="project-metric card">
         <div class="metric-symbol"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18M11 8h6M11 12h6M11 16h4"/></svg></div>
-        <div class="metric-copy"><span>年度已投项目</span><strong id="ledgerYearTotal">0</strong><small>以正式交付归档时间统计</small></div>
+        <div class="metric-copy"><span>年度已投项目</span><strong id="ledgerYearTotal">0</strong><small>按已递交项目统计</small></div>
       </article>
       <article class="project-metric card">
         <div class="metric-symbol green"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/><circle cx="12" cy="12" r="9"/></svg></div>
@@ -41,7 +41,7 @@
       </article>
       <article class="project-metric card">
         <div class="metric-symbol cyan"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg></div>
-        <div class="metric-copy"><span>年度中标率</span><strong id="ledgerWinRate">0%</strong><small>不含结果待公布项目</small></div>
+        <div class="metric-copy"><span>年度中标率</span><strong id="ledgerWinRate">0%</strong><small>仅统计中标和未中标项目</small></div>
       </article>
     </section>
 
@@ -64,6 +64,7 @@
         <button class="filter-tab" type="button" role="tab" aria-selected="false" data-ledger-filter="pending">结果待公布<b id="ledgerPendingCount">0</b></button>
         <button class="filter-tab" type="button" role="tab" aria-selected="false" data-ledger-filter="won">已中标<b id="ledgerWonCount">0</b></button>
         <button class="filter-tab" type="button" role="tab" aria-selected="false" data-ledger-filter="lost">未中标<b id="ledgerLostCount">0</b></button>
+        <button class="filter-tab" type="button" role="tab" aria-selected="false" data-ledger-filter="void">流标 / 废标<b id="ledgerVoidCount">0</b></button>
         <button class="filter-tab" type="button" role="tab" aria-selected="false" data-ledger-filter="review">复盘待完成<b id="ledgerReviewCount">0</b></button>
       </div>
 
@@ -131,7 +132,7 @@
 
   <section class="prototype-modal wide ledger-result-modal" id="ledgerResultModal" aria-hidden="true" aria-labelledby="ledgerResultModalTitle">
     <header class="layer-head">
-      <div><h3 id="ledgerResultModalTitle">维护投标结果</h3><p id="ledgerResultModalSubtitle">补充结果公告、得分和排名，信息将记录到项目台账。</p></div>
+      <div><h3 id="ledgerResultModalTitle">维护递交与投标结果</h3><p id="ledgerResultModalSubtitle">核对实际递交情况，已递交项目可维护结果和得分。</p></div>
       <button class="layer-close" type="button" data-close-ledger-layer title="关闭" aria-label="关闭弹窗"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </header>
     <div class="layer-body">
@@ -141,6 +142,7 @@
         <span class="status-tag blue" id="ledgerCurrentResultTag">结果待公布</span>
       </div>
 
+      <div id="submissionFields" class="submission-fields"></div>
       <div class="ledger-result-note">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
         <div><strong>结果与得分需要人工核验</strong><span>请以正式结果公告、评审得分表或采购人反馈为依据，保存后将同步更新台账中的投标结果。</span></div>
@@ -153,6 +155,8 @@
             <option value="pending">结果待公布</option>
             <option value="won">已中标</option>
             <option value="lost">未中标</option>
+            <option value="failed">流标</option>
+            <option value="invalid">废标</option>
           </select>
         </div>
         <div class="form-field">
@@ -404,6 +408,7 @@
 
   <script src="../assets/js/prototype-session.js"></script>
   <script src="../assets/js/common.js"></script>
+  <script src="../assets/js/project-data.js"></script>
   <script src="../assets/js/ledger.js"></script>
 </body>
 </html>

@@ -113,7 +113,7 @@
     businessData = {
       items: opportunities.get().opportunities,
       activeProjects: projects.all().filter(function (project) { return project.status !== "archived"; }),
-      records: ledger.all(),
+      records: ledger.all().filter(record => record.submission === "submitted"),
       knowledge: knowledgeSummary()
     };
     knowledgeDay = new Date(now).toDateString();

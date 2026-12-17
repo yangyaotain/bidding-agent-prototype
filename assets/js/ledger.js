@@ -76,7 +76,9 @@
     const map = {
       pending: { label: "结果待公布", tone: "orange", short: "待维护" },
       won: { label: "已中标", tone: "green", short: "中标" },
-      lost: { label: "未中标", tone: "gray", short: "未中标" }
+      lost: { label: "未中标", tone: "gray", short: "未中标" },
+      failed: { label: "流标", tone: "gray", short: "流标" },
+      invalid: { label: "废标", tone: "gray", short: "废标" }
     };
     return map[result] || map.pending;
   }
@@ -328,9 +330,67 @@
     };
   }
 
+  const submissionLabels = { awaiting: "待递交", submitted: "已递交", skipped: "未递交" };
+  function submissionText(record) {
+    return submissionLabels[record.submission] + (record.submittedAt ? " · " + record.submittedAt.replace("T", " ") :
+      record.skipReason ? " · " + record.skipReason : "");
+  }
+  function submissionForm(record, deadline, onChange) {
+    const root = document.getElementById("submissionFields");
+    root.innerHTML = '<div class="form-field"><label for="submissionState"><em>*</em>投标递交状态</label>' +
+      '<select id="submissionState" class="form-select"><option value="awaiting">待递交</option><option value="submitted">已递交</option><option value="skipped">未递交</option></select></div>' +
+      '<div class="form-field"><label for="submittedAt"><em>*</em>实际递交时间</label><input class="form-control" id="submittedAt" type="datetime-local" /></div>' +
+      '<div class="form-field"><label for="skipReason"><em>*</em>未递交原因</label><input class="form-control" id="skipReason" maxlength="200" placeholder="请填写未递交原因" /></div>';
+    const state = root.querySelector("select"), time = root.querySelector("#submittedAt"), reason = root.querySelector("#skipReason");
+    state.value = record?.submission || "awaiting";
+    state.disabled = Boolean(record && record.result !== "pending");
+    time.value = record?.submittedAt || "";
+    reason.value = record?.skipReason || "";
+    const legacy = record?.submission === "submitted" && !record.submittedAt;
+    function update() {
+      time.parentElement.classList.toggle("hidden", state.value !== "submitted");
+      reason.parentElement.classList.toggle("hidden", state.value !== "skipped");
+      time.required = state.value === "submitted" && !legacy;
+      time.parentElement.querySelector("em").classList.toggle("hidden", !time.required);
+      reason.required = state.value === "skipped";
+      onChange(state.value);
+    }
+    state.onchange = update;
+    update();
+    return function () {
+      const submittedAt = state.value === "submitted" ? time.value : "";
+      const skipReason = state.value === "skipped" ? reason.value.trim() : "";
+      const cutoff = Date.parse(String(deadline || "").replace(" ", "T"));
+      const issue = time.required && !submittedAt ? "请填写实际递交时间" :
+        submittedAt && Date.parse(submittedAt) > Date.now() ? "递交时间不能晚于当前时间" :
+        submittedAt && Date.parse(submittedAt) > cutoff ? "递交时间不能晚于投标截止时间，请核对截止时间" :
+        reason.required && !skipReason ? "请填写未递交原因" : "";
+      if (issue) {
+        const target = reason.required ? reason : time;
+        target.focus(); window.showToast(issue, "warning", target); return null;
+      }
+      return { submission: state.value, submittedAt, skipReason };
+    };
+  }
+  function emptyFees(record) {
+    return (record.feeOnly ? ["document", "deposit"] : ["document", "deposit", "service"]).map((type, index) =>
+      normalizeFee({ type, involved: false, status: "not_applicable" }, index, record));
+  }
+  function recordYear(record) {
+    return (record.submittedAt || (record.submission === "submitted" && record.bidDate) || record.archiveDate).slice(0, 4);
+  }
+  function resultStatus(record) {
+    if (record.feeOnly) return { label: "仅费用", tone: "gray" };
+    if (record.submission !== "submitted") return { label: submissionLabels[record.submission], tone: record.submission === "awaiting" ? "orange" : "gray" };
+    return resultDefinition(record.result);
+  }
+
   function normalizeRecord(input) {
     const record = Object.assign({}, input);
-    record.result = ["pending", "won", "lost"].indexOf(record.result) === -1 ? "pending" : record.result;
+    // Existing ledger entries predate submission tracking and represent bids already submitted.
+    record.submission = record.submission || "submitted";
+    if (record.result && record.result !== "pending") record.submission = "submitted";
+    record.result = ["pending", "won", "lost", "failed", "invalid"].indexOf(record.result) === -1 ? "pending" : record.result;
     if (record.result === "pending") {
       record.reviewStatus = "待结果";
       record.reviewTone = "gray";
@@ -340,15 +400,18 @@
       record.reviewTone = review.tone;
     }
     record.archiveTime = record.archiveTime || record.archiveDate + " 18:20";
-    record.archiveVersion = record.archiveVersion || "正式交付 V1.0.4";
+    record.archiveVersion = record.feeOnly ? "" : record.archiveVersion || "正式交付 V1.0.4";
     record.archiveOperator = record.archiveOperator || record.owner;
-    record.archiveVersions = Array.isArray(record.archiveVersions) && record.archiveVersions.length ? record.archiveVersions : defaultArchiveVersions(record);
+    record.archiveVersions = record.feeOnly ? [] : Array.isArray(record.archiveVersions) && record.archiveVersions.length ? record.archiveVersions : defaultArchiveVersions(record);
     record.archiveFiles = Array.isArray(record.archiveFiles) ? record.archiveFiles : defaultArchiveFiles(record);
     record.resultFiles = Array.isArray(record.resultFiles) ? record.resultFiles : defaultResultFiles(record);
     record.knowledgeItems = Array.isArray(record.knowledgeItems) ? record.knowledgeItems : defaultKnowledgeItems();
     record.fees = Array.isArray(record.fees) && record.fees.length
       ? record.fees.map(function (fee, index) { return normalizeFee(fee, index, record); })
-      : defaultFees(record);
+      : record.archiveBatches || record.feeOnly ? emptyFees(record) : defaultFees(record);
+    if (!record.feeOnly && record.archiveBatches && !record.fees.some(fee => fee.type === "service")) {
+      record.fees.push(normalizeFee({ type: "service", involved: false, status: "not_applicable" }, record.fees.length, record));
+    }
     record.review = Object.assign(defaultReview(record), record.review || {});
     record.review.actions = Array.isArray(record.review.actions) ? record.review.actions : [];
     return record;
@@ -368,21 +431,42 @@
       if (index === -1) merged.push(saved);
       else merged[index] = Object.assign({}, merged[index], saved);
     });
-    return merged.map(normalizeRecord).sort(function (a, b) { return String(b.bidDate).localeCompare(String(a.bidDate)); });
+    return merged.map(normalizeRecord).sort(function (a, b) { return String(b.submittedAt || b.archiveDate).localeCompare(String(a.submittedAt || a.archiveDate)); });
   }
 
-  function persistRecords() {
-    try { window.BiddingDemoSession.localStorage.setItem(STORAGE_KEY, JSON.stringify(records)); } catch (error) { /* storage unavailable */ }
+  // A ledger tab may predate another window's delivery or a new archive batch.
+  function persistRecord(record, previous) {
+    const latest = loadRecords();
+    const current = latest.find(item => item.id === record.id);
+    if (JSON.stringify(current) !== previous) {
+      records = latest;
+      renderMetrics();
+      renderTable();
+      notify("台账记录已变化，本次未保存。请关闭弹窗后重新核对。", "warning");
+      return false;
+    }
+    try {
+      const storage = window.BiddingDemoSession.localStorage;
+      const saved = JSON.parse(storage.getItem(STORAGE_KEY) || "[]");
+      storage.setItem(STORAGE_KEY, JSON.stringify(saved.filter(item => item.id !== record.id).concat(record)));
+      records = loadRecords();
+      return true;
+    } catch (error) {
+      records = latest;
+      notify("未能保存台账，请检查可用存储空间后重试", "warning");
+      return false;
+    }
   }
 
   let records = loadRecords();
 
   // Home uses the same normalized records without initializing ledger controls.
-  window.BiddingLedgerData = { all: loadRecords };
+  window.BiddingLedgerData = { all: loadRecords, submissionForm, submissionText, resultStatus, recordYear };
+  let readSubmission, feeDraft;
   if (!document.getElementById("ledgerTableBody")) return;
 
   function recordById(id) {
-    return records.find(function (item) { return item.id === id; });
+    return records.find(function (item) { return item.id === id; }) || (feeDraft?.id === id ? feeDraft : null);
   }
 
   function baseMatches(record) {
@@ -391,16 +475,17 @@
     const owner = document.getElementById("ledgerOwnerFilter").value;
     const feeFilter = document.getElementById("ledgerFeeFilter").value;
     const searchable = [record.id, record.name, record.purchaser].join(" ").toLowerCase();
-    const scopeMatch = homeScope !== "followup" || record.result === "pending" || record.reviewStatus !== "已完成";
+    const scopeMatch = homeScope !== "followup" || (record.submission === "submitted" && (record.result === "pending" || record.reviewStatus !== "已完成"));
     return scopeMatch && (!query || searchable.indexOf(query) !== -1) &&
-      (year === "all" || record.bidDate.slice(0, 4) === year) &&
+      (year === "all" || recordYear(record) === year) &&
       (owner === "all" || record.owner === owner) &&
       (feeFilter === "all" || feeSummary(record).key === feeFilter);
   }
 
   function tabMatches(record) {
+    if (activeFilter === "void") return ["failed", "invalid"].includes(record.result);
     if (activeFilter === "review") return record.result !== "pending" && record.reviewStatus !== "已完成";
-    return activeFilter === "all" || record.result === activeFilter;
+    return activeFilter === "all" || (record.submission === "submitted" && record.result === activeFilter);
   }
 
   function filteredRecords() {
@@ -408,11 +493,12 @@
   }
 
   function renderMetrics() {
-    const yearly = records.filter(function (record) { return record.archiveDate.slice(0, 4) === currentYear; });
+    const annualRecords = records.filter(record => recordYear(record) === currentYear);
+    const yearly = annualRecords.filter(record => record.submission === "submitted");
     const won = yearly.filter(function (record) { return record.result === "won"; });
     const decided = yearly.filter(function (record) { return record.result === "won" || record.result === "lost"; });
     const winningAmount = won.reduce(function (sum, record) { return sum + Number(record.winningAmount || 0); }, 0);
-    const feeMetrics = yearly.reduce(function (totals, record) {
+    const feeMetrics = annualRecords.reduce(function (totals, record) {
       const recordTotals = feeTotals(record);
       totals.paid += recordTotals.paid;
       totals.pending += recordTotals.pending;
@@ -438,7 +524,7 @@
     const base = records.filter(baseMatches);
     const counts = {
       all: base.length,
-      pending: base.filter(function (record) { return record.result === "pending"; }).length,
+      pending: base.filter(function (record) { return record.submission === "submitted" && record.result === "pending"; }).length,
       won: base.filter(function (record) { return record.result === "won"; }).length,
       lost: base.filter(function (record) { return record.result === "lost"; }).length,
       review: base.filter(function (record) { return record.result !== "pending" && record.reviewStatus !== "已完成"; }).length
@@ -447,28 +533,29 @@
     document.getElementById("ledgerPendingCount").textContent = counts.pending;
     document.getElementById("ledgerWonCount").textContent = counts.won;
     document.getElementById("ledgerLostCount").textContent = counts.lost;
+    document.getElementById("ledgerVoidCount").textContent = base.filter(record => ["failed", "invalid"].includes(record.result)).length;
     document.getElementById("ledgerReviewCount").textContent = counts.review;
   }
 
   function rowTemplate(record) {
-    const result = resultDefinition(record.result);
+    const result = resultStatus(record);
     const fees = feeSummary(record);
-    const resultClass = record.result === "pending" ? " ledger-result-pending" : "";
+    const resultClass = record.submission === "submitted" && record.result === "pending" ? " ledger-result-pending" : "";
     const score = record.score === "" ? "—" : Number(record.score).toFixed(2);
     const rank = record.rank === "" ? "排名待补" : "第 " + record.rank + " 名";
     const resultHint = record.resultDate ? record.resultDate + " 公布" : "公告待跟进";
-    const resultScoreHint = record.score === "" ? resultHint : score + " 分 · " + rank;
-    const resultText = record.result === "pending" ? "维护结果" : "更新结果";
+    const resultScoreHint = record.feeOnly ? "费用及保证金跟踪" : record.submission !== "submitted" ? record.skipReason || "等待递交确认" : record.score === "" ? resultHint : score + " 分 · " + rank;
+    const resultText = record.submission !== "submitted" ? "维护递交" : record.result === "pending" ? "维护结果" : "更新结果";
     return [
       '<tr data-ledger-id="' + escapeHtml(record.id) + '">',
-      '<td><div class="table-primary"><div><strong title="' + escapeHtml(record.name) + '">' + escapeHtml(record.name) + '</strong><span class="ledger-project-subline">' + escapeHtml(record.id) + '<i></i>归档于 ' + escapeHtml(record.archiveDate) + '<i></i>' + record.archiveVersions.length + " 个版本</span></div></div></td>",
+      '<td><div class="table-primary"><div><strong title="' + escapeHtml(record.name) + '">' + escapeHtml(record.name) + '</strong><span class="ledger-project-subline">' + escapeHtml(record.id) + '<i></i>归档于 ' + escapeHtml(record.archiveDate) + (record.feeOnly ? "" : '<i></i>' + record.archiveVersions.length + " 个版本") + "</span></div></div></td>",
       '<td><strong class="purchaser-name" title="' + escapeHtml(record.purchaser) + '">' + escapeHtml(record.purchaser) + "</strong></td>",
-      '<td><div class="cell-stack"><strong>' + escapeHtml(record.bidDateText.slice(0, 10)) + '</strong><span>' + escapeHtml(record.bidDateText.slice(11)) + " 截止</span></div></td>",
-      '<td><strong class="table-amount amount-text">' + formatAmount(record.bidAmount) + "</strong></td>",
-      '<td><div class="ledger-result-cell"><span class="status-tag ' + result.tone + resultClass + '">' + result.label + "</span><small>" + escapeHtml(resultScoreHint) + "</small></div></td>",
+      '<td><div class="cell-stack"><strong>' + escapeHtml((record.submittedAt || record.bidDateText).slice(0, 10)) + '</strong><span>' + escapeHtml((record.submittedAt || record.bidDateText).slice(11)) + (record.submittedAt ? " 递交" : " 截止") + '</span></div></td>',
+      '<td><strong class="table-amount amount-text">' + (record.bidAmount === "" ? "—" : formatAmount(record.bidAmount)) + "</strong></td>",
+      '<td><div class="ledger-result-cell"><span class="status-tag ' + result.tone + resultClass + '">' + result.label + '</span><small title="' + escapeHtml(resultScoreHint) + '">' + escapeHtml(resultScoreHint) + "</small></div></td>",
       '<td><div class="ledger-fee-cell"><span class="status-tag ' + fees.tone + '">' + fees.label + "</span><small>" + escapeHtml(fees.hint) + "</small></div></td>",
       '<td><div class="owner-cell"><span class="person-avatar">' + escapeHtml(record.owner.slice(0, 1)) + "</span><span>" + escapeHtml(record.owner) + "</span></div></td>",
-      '<td><div class="row-actions"><button class="ledger-action-btn primary-action" type="button" data-edit-result="' + escapeHtml(record.id) + '"><span class="btn-icon">' + icons.edit + "</span><span>" + resultText + '</span></button><button class="ledger-action-btn fee-action" type="button" data-edit-fee="' + escapeHtml(record.id) + '"><span class="btn-icon">' + icons.fee + '</span><span>维护费用</span></button><button class="ledger-action-btn" type="button" data-ledger-detail="' + escapeHtml(record.id) + '"><span class="btn-icon">' + icons.view + "</span><span>详情</span></button></div></td>",
+      '<td><div class="row-actions">' + (record.feeOnly ? "" : '<button class="ledger-action-btn primary-action" type="button" data-edit-result="' + escapeHtml(record.id) + '"><span class="btn-icon">' + icons.edit + "</span><span>" + resultText + '</span></button>') + '<button class="ledger-action-btn fee-action" type="button" data-edit-fee="' + escapeHtml(record.id) + '"><span class="btn-icon">' + icons.fee + '</span><span>维护费用</span></button>' + (record.feeOnly ? "" : '<button class="ledger-action-btn" type="button" data-ledger-detail="' + escapeHtml(record.id) + '"><span class="btn-icon">' + icons.view + "</span><span>详情</span></button>") + "</div></td>",
       "</tr>"
     ].join("");
   }
@@ -789,8 +876,18 @@
         return;
       }
     }
+    if (record === feeDraft) {
+      if (!pendingFees.some(fee => fee.involved && fee.status !== "not_applicable")) {
+        notify("请先选择涉及的费用并填写费用信息", "warning"); return;
+      }
+      if (loadRecords().some(other => other.id === feeId) || !window.BiddingProjectStore.get(feeId)?.termination) {
+        notify("项目或费用记录已变化，请返回项目重新查看", "warning"); return;
+      }
+    }
+    const previous = record === feeDraft ? undefined : JSON.stringify(record);
     record.fees = pendingFees.map(function (fee, index) { return normalizeFee(fee, index, record); });
-    persistRecords();
+    if (!persistRecord(record, previous)) return;
+    feeDraft = null;
     renderMetrics();
     renderTable();
     feeDirty = false;
@@ -801,7 +898,7 @@
   function updateResultFieldState() {
     const result = document.getElementById("ledgerResultStatus").value;
     const definition = resultDefinition(result);
-    document.querySelectorAll(".ledger-outcome-field").forEach(function (field) { field.classList.toggle("hidden", result === "pending"); });
+    document.querySelectorAll(".ledger-outcome-field").forEach(function (field) { field.classList.toggle("hidden", !["won", "lost"].includes(result)); });
     document.getElementById("ledgerResultDate").required = result !== "pending";
     document.getElementById("ledgerCurrentResultTag").className = "status-tag " + definition.tone;
     document.getElementById("ledgerCurrentResultTag").textContent = definition.label;
@@ -811,7 +908,7 @@
 
   function openResultEditor(id) {
     const record = recordById(id);
-    if (!record) return;
+    if (!record || record.feeOnly) return;
     editingId = id;
     pendingResultFiles = record.resultFiles.map(function (file) { return Object.assign({}, file); });
     document.getElementById("ledgerResultProjectName").textContent = record.name;
@@ -825,30 +922,50 @@
     document.getElementById("ledgerResultSource").value = record.source || "";
     document.getElementById("ledgerResultRemark").value = record.remark || "";
     updateResultFieldState();
+    readSubmission = submissionForm(record, record.bidDateText, function (state) {
+      const submitted = state === "submitted";
+      document.querySelector("#saveLedgerResult span:last-child").textContent = submitted ? "保存结果" : "保存递交状态";
+      document.querySelectorAll("#ledgerResultModal .ledger-result-note, #ledgerResultModal .ledger-result-form").forEach(node => node.classList.toggle("hidden", !submitted));
+      updateResultFieldState();
+      if (!submitted) {
+        const tag = document.getElementById("ledgerCurrentResultTag");
+        tag.className = "status-tag gray";
+        tag.textContent = submissionLabels[state];
+      }
+    });
     renderResultFiles();
     resultDirty = false;
-    openLayer("ledgerResultModal", "#ledgerResultStatus");
+    openLayer("ledgerResultModal", "#submissionState");
   }
 
   function saveResult() {
     const record = recordById(editingId);
     if (!record) return;
+    const previous = JSON.stringify(record);
+    const submission = readSubmission();
+    if (!submission) return;
+    if (submission.submission !== "submitted") {
+      Object.assign(record, submission);
+      if (!persistRecord(record, previous)) return;
+      renderMetrics(); renderTable(); closeLayer(true);
+      notify("递交状态已保存", "success"); return;
+    }
     const result = document.getElementById("ledgerResultStatus").value;
     const resultDate = document.getElementById("ledgerResultDate").value;
     const winner = document.getElementById("ledgerWinner").value.trim();
-    const winningAmount = document.getElementById("ledgerWinningAmount").value;
+    const winningAmount = ["won", "lost"].includes(result) ? document.getElementById("ledgerWinningAmount").value : "";
     const source = document.getElementById("ledgerResultSource").value.trim();
     const score = document.getElementById("ledgerScore").value;
     const rank = document.getElementById("ledgerRank").value;
-    if (!["pending", "won", "lost"].includes(result)) return;
+    if (!["pending", "won", "lost", "failed", "invalid"].includes(result)) return;
     if (result !== "pending") {
-      const invalid = ["ledgerScore", "ledgerRank", "ledgerWinningAmount", "ledgerResultDate"].map(function (id) { return document.getElementById(id); }).find(function (field) { return !field.checkValidity(); });
+      const invalid = ["ledgerScore", "ledgerRank", "ledgerWinningAmount", "ledgerResultDate"].filter(id => id !== "ledgerWinningAmount" || ["won", "lost"].includes(result)).map(function (id) { return document.getElementById(id); }).find(function (field) { return !field.checkValidity(); });
       if (invalid) { invalid.reportValidity(); return; }
       const checks = [
         [score === "" || Number.isFinite(Number(score)) && Number(score) >= 0 && Number(score) <= 100, "#ledgerScore", "得分须为 0～100 的数字"],
         [rank === "" || Number.isInteger(Number(rank)) && Number(rank) > 0, "#ledgerRank", "排名须为正整数"],
         [winningAmount === "" || Number.isFinite(Number(winningAmount)) && Number(winningAmount) > 0, "#ledgerWinningAmount", "中标金额须为大于 0 的数字"],
-        [!resultDate || !record.bidDate || resultDate >= record.bidDate, "#ledgerResultDate", "结果公布日期不能早于投标日期"]
+        [!resultDate || !/^\d{4}-\d{2}-\d{2}$/.test(record.bidDate) || resultDate >= record.bidDate, "#ledgerResultDate", "结果公布日期不能早于投标日期"]
       ];
       const failed = checks.find(function (check) { return !check[0]; });
       if (failed) { notify(failed[2], "warning", failed[1]); document.querySelector(failed[1]).focus(); return; }
@@ -869,11 +986,12 @@
       notify("请填写结果公告或评审反馈来源", "warning", "#ledgerResultSource");
       return;
     }
+    Object.assign(record, submission);
     record.result = result;
     record.resultDate = result === "pending" ? "" : resultDate;
     record.score = result === "pending" ? "" : score;
     record.rank = result === "pending" ? "" : rank;
-    record.winner = result === "pending" ? "" : winner;
+    record.winner = ["won", "lost"].includes(result) ? winner : "";
     record.winningAmount = result === "pending" ? "" : winningAmount;
     record.source = source;
     record.remark = document.getElementById("ledgerResultRemark").value.trim();
@@ -891,13 +1009,13 @@
         fee.involved = true;
         fee.status = "pending_confirm";
         fee.remark = "项目已中标，请根据正式收费通知确认服务费。";
-      } else if (result === "lost") {
+      } else if (result !== "pending") {
         fee.involved = false;
         fee.status = "not_applicable";
-        fee.remark = "项目未中标，不涉及中标服务费。";
+        fee.remark = "项目" + resultDefinition(result).label + "，不涉及中标服务费。";
       }
     });
-    persistRecords();
+    if (!persistRecord(record, previous)) return;
     renderMetrics();
     renderTable();
     resultDirty = false;
@@ -955,7 +1073,7 @@
       try { state = JSON.parse(window.BiddingDemoSession.sessionStorage.getItem("biddingLedgerListState") || "null"); } catch (error) { state = null; }
     }
     if (!state || typeof state !== "object" || Array.isArray(state)) return;
-    activeFilter = ["all", "pending", "won", "lost", "review"].indexOf(state.activeFilter) === -1 ? "all" : state.activeFilter;
+    activeFilter = ["all", "pending", "won", "lost", "void", "review"].indexOf(state.activeFilter) === -1 ? "all" : state.activeFilter;
     homeScope = ["followup", "pending"].includes(state.homeScope) ? state.homeScope : "";
     currentPage = Number.isInteger(state.currentPage) && state.currentPage > 0 ? state.currentPage : 1;
     document.getElementById("ledgerSearch").value = state.search || "";
@@ -997,7 +1115,6 @@
   function openDetail(id) {
     const record = recordById(id);
     if (!record) return;
-    persistRecords();
     const sourceState = saveListState();
     try { window.BiddingDemoSession.sessionStorage.setItem("biddingLedgerSelectedRecord", JSON.stringify(record)); } catch (error) { /* storage unavailable */ }
     const params = new URLSearchParams({ id: record.id, returnState: JSON.stringify(sourceState) });
@@ -1086,6 +1203,7 @@
     if (complete && (!owner || !dueDate)) { notify("请填写复盘负责人和计划完成日期", "warning", !owner ? "#ledgerReviewOwner" : "#ledgerReviewDueDate"); return; }
     if (complete && actions.some(function (action) { return !action.task || !action.owner || !action.dueDate; })) { notify("请补齐每项改进事项的内容、负责人和完成日期，或移除空白行", "warning", "#ledgerReviewActionList"); return; }
     if (actions.some(function (action) { return action.dueDate && record.resultDate && action.dueDate < record.resultDate; }) || dueDate && record.resultDate && dueDate < record.resultDate) { notify("复盘及改进事项日期不能早于结果公布日期", "warning", "#ledgerReviewDueDate"); return; }
+    const previous = JSON.stringify(record);
     record.review = {
       summary: summary,
       strengths: strengths,
@@ -1098,7 +1216,7 @@
     };
     record.reviewStatus = complete ? "已完成" : "复盘中";
     record.reviewTone = complete ? "green" : "blue";
-    persistRecords();
+    if (!persistRecord(record, previous)) return;
     renderTable();
     reviewDirty = false;
     closeLayer(true);
@@ -1110,10 +1228,13 @@
       { label: "项目编号", width: 18, value: function (record) { return record.id; } },
       { label: "项目名称", width: 34, value: function (record) { return record.name; } },
       { label: "采购人", width: 26, value: function (record) { return record.purchaser; } },
-      { label: "投标时间", width: 22, value: function (record) { return record.bidDateText; } },
-      { label: "投标报价（万元）", width: 18, value: function (record) { return Number(record.bidAmount).toFixed(2); } },
-      { label: "投标结果", width: 14, value: function (record) { return resultDefinition(record.result).label; } },
-      { label: "得分与排名", width: 20, value: function (record) { return record.score === "" ? "待公布" : Number(record.score).toFixed(2) + (record.rank === "" ? " / 排名待补" : " / 第 " + record.rank + " 名"); } },
+      { label: "投标截止", width: 22, value: record => record.bidDateText },
+      { label: "递交状态", width: 16, value: record => submissionLabels[record.submission] },
+      { label: "递交时间", width: 22, value: record => (record.submittedAt || "").replace("T", " ") },
+      { label: "未递交原因", width: 30, value: record => record.skipReason || "" },
+      { label: "投标报价（万元）", width: 18, value: function (record) { return record.bidAmount === "" ? "" : Number(record.bidAmount).toFixed(2); } },
+      { label: "投标结果", width: 14, value: function (record) { return record.submission === "submitted" ? resultDefinition(record.result).label : "—"; } },
+      { label: "得分与排名", width: 20, value: function (record) { return record.score === "" ? (record.result === "pending" && record.submission === "submitted" ? "待公布" : "—") : Number(record.score).toFixed(2) + (record.rank === "" ? " / 排名待补" : " / 第 " + record.rank + " 名"); } },
       { label: "费用状态", width: 16, value: function (record) { return feeSummary(record).label; } },
       { label: "已支付招标费用（元）", width: 22, value: function (record) { return feeTotals(record).paid.toFixed(2); } },
       { label: "在途保证金（元）", width: 20, value: function (record) { return feeTotals(record).deposit.toFixed(2); } },
@@ -1473,10 +1594,24 @@
 
   function init() {
     initBackdrop();
-    if (!applyHomeEntry()) restoreListState();
+    const id = new URLSearchParams(window.location.search).get("fees");
+    if (id) document.getElementById("ledgerYearFilter").value = "all";
+    else if (!applyHomeEntry()) restoreListState();
     renderMetrics();
     initEvents();
     renderTable();
+    if (id) {
+      const project = window.BiddingProjectStore.get(id);
+      if (!recordById(id) && project?.termination) {
+        const archiveDate = new Date(project.termination.at).toLocaleDateString("sv-SE");
+        feeDraft = normalizeRecord({ id, name: project.name, purchaser: project.purchaser, owner: project.owner,
+          feeOnly: true, submission: "skipped", skipReason: project.termination.reason, result: "pending",
+          archiveDate, bidDate: archiveDate, bidDateText: project.deadline || "待核对", bidAmount: "",
+          archiveFiles: [], knowledgeItems: [], resultFiles: [], score: "", rank: "" });
+      }
+      if (recordById(id)) openFeeEditor(id);
+      else notify("该项目已移除或已恢复，请返回投标项目核对", "warning");
+    }
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

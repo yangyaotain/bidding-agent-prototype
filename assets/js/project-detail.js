@@ -422,6 +422,10 @@
       if (!finishing) timer = window.setInterval(tick, 250);
     }
 
+    if (window.projectPrototype.currentProject.status === "archived") {
+      all(".file-preview-btn").forEach(button => button.onclick = () => openFilePreview(button.closest("[data-project-file-row]")));
+      return;
+    }
     startParseSimulation();
 
     function resetUploadModal() {
@@ -896,7 +900,7 @@
       window.setTimeout(startScoreForecastSimulation, 160);
     });
     if (forecastState.completedAt) startScoreForecastSimulation(forecastState.completedAt);
-    else if (forecastState.startedAt) startScoreForecastSimulation();
+    else if (currentProject.status !== "archived" && forecastState.startedAt) startScoreForecastSimulation();
 
     const confirmButton = one("#confirmGenerateBid");
     if (confirmButton) confirmButton.addEventListener("click", function () {
@@ -1093,6 +1097,7 @@
     if (!window.projectPrototype || !window.projectPrototype.currentProject) return;
     initFilePage();
     initAnalysisPage();
+    if (window.projectPrototype.currentProject.status === "archived") return;
     initWritingPage();
     initQualityPage();
     initDeliveryPage();

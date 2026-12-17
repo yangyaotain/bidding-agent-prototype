@@ -4215,3 +4215,41 @@
 .project-source-summary details { margin-top: 8px; line-height: 1.7; }
 .project-source-summary summary { cursor: pointer; color: var(--primary); }
 .project-source-summary p { margin: 6px 0; overflow-wrap: anywhere; }
+
+/* 项目归档与递交确认 */
+.archive-choices, .termination-fields { display: grid; gap: 14px; }
+.archive-choices { margin-bottom: 16px; }
+.archive-choices label {
+  display: flex; align-items: center; gap: 12px; padding: 14px;
+  border: 1px solid var(--border); border-radius: 12px; cursor: pointer;
+  color: var(--muted); font-size: 13px; line-height: 1.65;
+  transition: background .18s ease, border-color .18s ease;
+}
+.archive-choices label:hover, .archive-choices label:has(:checked) {
+  border-color: var(--primary); background: var(--primary-soft);
+}
+.archive-choices strong { display: block; font-size: 14px; color: var(--text); }
+.archive-choices input { accent-color: var(--primary); }
+.termination-fields { margin-top: 16px; }
+.termination-fields .form-textarea { min-height: 80px; resize: vertical; }
+#discardProject { color: var(--red); margin-right: auto; }
+#projectActionAlert, #restoreProjectModal .info-alert { overflow-wrap: anywhere; }
+.table-progress.stopped .table-progress-track b, .archive-readonly .mini-progress b { background: #94a3b8; }
+.archive-banner, .archive-versions article {
+  display: flex; align-items: center; justify-content: space-between; gap: 20px;
+}
+.archive-banner, .archive-versions { margin-top: 16px; padding: 18px 22px; font-size: 14px; }
+.archive-banner p, .archive-versions p { margin: 6px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
+.archive-banner p:empty { display: none; }
+.archive-versions article + article { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.archive-banner .inline-actions, .archive-versions .inline-actions { flex-shrink: 0; }
+.archive-readonly :is(.replace-project-file-btn, .delete-project-file-btn, .add-project-file-btn, .reparse-project-btn,
+  .result-process-btn, #processFromDetail, #rerunScoreForecast, [data-open-layer="confirmGenerateModal"]) { display: none !important; }
+.submission-fields { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(240px, 2fr); gap: 14px; margin: 16px 0; }
+.archive-confirm-section .submission-fields { margin: 0 16px 16px; }
+.submission-fields .form-field { min-width: 0; }
+.submission-fields .form-control, .submission-fields .form-select { width: 100%; }
+.archive-history { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.archive-history summary { cursor: pointer; color: var(--primary); }
+.archive-history p { margin: 6px 0 0; white-space: normal; overflow-wrap: anywhere; }
+.archive-versions .inline-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 55%; }

@@ -30,7 +30,7 @@
   function stageRank(project) {
     const stage = String(project.stage || "");
     if (project.filesChanged) return 0;
-    if (stage.indexOf("交付") !== -1 || project.status === "archived") return 4;
+    if (stage.indexOf("交付") !== -1 || (project.status === "archived" && !project.termination)) return 4;
     if (isParsingProject(project) || stage.indexOf("解析中") !== -1) return 0;
     if (stage.indexOf("质量") !== -1 || stage.indexOf("人工审核") !== -1) return 3;
     if (stage.indexOf("编制") !== -1 || stage.indexOf("生成") !== -1) return 2;
@@ -57,9 +57,9 @@
     }).join("");
     const deadline = project.deadline || "待解析";
     const progress = Number(project.progress || 0);
-    const parseSummary = isParsing ? "正在解析文件" : "解析已完成";
-    const deadlineHint = project.opportunityId && isParsing ? "来自机会公告，解析后需复核" : isParsing ? "将从投标人须知前附表自动识别" : (project.deadlineText || "请按计划完成终审与交付");
-    const progressHint = isParsing ? "正在处理主文件及附件" : "当前阶段：" + (project.stage || "项目推进中");
+    const parseSummary = project.termination ? "已停止" : isParsing ? "正在解析文件" : "解析已完成";
+    const deadlineHint = project.termination ? "项目已终止归档" : project.opportunityId && isParsing ? "来自机会公告，解析后需复核" : isParsing ? "将从投标人须知前附表自动识别" : (project.deadlineText || "请按计划完成终审与交付");
+    const progressHint = project.termination ? "终止阶段：" + project.termination.stage : isParsing ? "正在处理主文件及附件" : "当前阶段：" + (project.stage || "项目推进中");
     const budget = project.budget || "待解析";
     const budgetMarkup = budget === "待解析" ? budget : '<b class="amount-text">' + budget + "</b>";
 
@@ -68,14 +68,14 @@
       '<section class="project-identity card">',
       '<div class="project-identity-main">',
       '<a class="project-back" href="projects.html">' + icon.back + '<span>返回项目列表</span></a>',
-      '<div class="project-title-line"><h1>' + (project.name || "项目信息识别中") + '</h1><span class="status-tag blue">' + (project.stage || "解析中") + '</span></div>',
+      '<div class="project-title-line"><h1>' + (project.name || "项目信息识别中") + '</h1><span class="status-tag ' + (project.termination ? "gray" : project.status === "archived" ? "green" : "blue") + '">' + (project.termination ? "终止归档" : project.stage || "解析中") + '</span></div>',
       '<div class="project-meta"><span>' + projectId + '</span><i></i><span>采购人：' + (project.purchaser || "待解析") + '</span><i></i><span>预算：' + budgetMarkup + '</span></div>',
       '</div>',
       '<div class="project-status-grid">',
       '<div class="project-status-item' + (isParsing ? '' : ' danger') + '">' + icon.clock + '<div><span>投标截止</span><strong>' + deadline + '</strong><small>' + deadlineHint + '</small></div></div>',
       '<div class="project-status-item">' + icon.progress + '<div><span>' + (isParsing ? "文件解析进度" : "总体进度") + '</span><strong>' + progress + '%</strong><small>' + progressHint + '<i class="mini-progress"><b style="width:' + progress + '%"></b></i></small></div></div>',
       '<div class="project-status-item">' + icon.user + '<div><span>项目负责人</span><strong>' + (project.owner || "李明远") + '</strong><small>' + (project.opportunityId ? "机会转入时已确认" : "当前登录用户 · 可在解析后调整") + '</small></div></div>',
-      '<div class="project-status-item">' + icon.file + '<div><span>AI 自动处理</span><strong>' + parseSummary + '</strong><small>' + (project.opportunityId ? "来源机会与文件信息可追溯" : isParsing ? "完成后自动进入解析结果" : "已完成解析、研判和知识匹配") + '</small></div></div>',
+      '<div class="project-status-item">' + icon.file + '<div><span>AI 自动处理</span><strong>' + parseSummary + '</strong><small>' + (project.termination ? "保留终止前处理记录" : project.opportunityId ? "来源机会与文件信息可追溯" : isParsing ? "完成后自动进入解析结果" : "已完成解析、研判和知识匹配") + '</small></div></div>',
       '</div>',
       '<nav class="workspace-tabs" aria-label="项目工作台页面">' + tabHtml + '</nav>',
       '</section>'
@@ -276,6 +276,138 @@
     document.addEventListener("keydown", function (event) { if (event.key === "Escape") dismissLayer(); });
   }
 
+  function renderLifecycle(root, project) {
+    if (!project.lifecycle?.length || project.lifecycle.length === 1 && project.termination) return;
+    const history = document.createElement("details");
+    history.className = "archive-history";
+    history.innerHTML = "<summary>终止与恢复记录</summary>";
+    project.lifecycle.slice().reverse().forEach(event => {
+      const line = document.createElement("p");
+      line.textContent = [event.action, event.stage, event.reason, event.note, event.user, new Date(event.at).toLocaleString("zh-CN")].filter(Boolean).join(" · ");
+      history.append(line);
+    });
+    root.append(history);
+  }
+
+  function archiveBanner(root, project) {
+    const stop = project.termination;
+    const panel = document.createElement("section");
+    panel.className = "card archive-banner";
+    panel.innerHTML = '<div><strong>项目已终止归档</strong><p></p><p></p></div><div class="inline-actions">' +
+      '<a class="secondary-btn" href="ledger.html?fees=' + encodeURIComponent(project.id) + '"><span class="btn-icon">' + icon.file + '</span><span>维护费用</span></a>' +
+      '<button type="button" class="primary-btn"><span class="btn-icon">' + icon.back + '</span><span>恢复项目</span></button></div>';
+    const summary = panel.querySelectorAll("p");
+    summary[0].textContent = [stop.reason, stop.stage + "（" + stop.progress + "%）", stop.user, new Date(stop.at).toLocaleString("zh-CN", { hour12: false })].join(" · ");
+    summary[1].textContent = stop.note;
+    renderLifecycle(panel.firstElementChild, project);
+    root.append(panel);
+    const modal = document.createElement("section");
+    modal.id = "restoreProjectModal";
+    modal.className = "prototype-modal";
+    modal.setAttribute("aria-label", "恢复项目");
+    modal.setAttribute("aria-hidden", "true");
+    modal.innerHTML = '<header class="layer-head"><h3>恢复项目</h3><button class="layer-close" type="button" data-close-layer aria-label="关闭" title="关闭">×</button></header>' +
+      '<div class="layer-body"><div class="info-alert warning">' + icon.warning + '<div><strong></strong><span></span></div></div></div>' +
+      '<footer class="layer-footer"><button class="ghost-btn" type="button" data-close-layer><span class="btn-icon">' + icon.back + '</span><span>取消</span></button>' +
+      '<button class="primary-btn" type="button"><span class="btn-icon">' + icon.check + '</span><span>确认恢复</span></button></footer>';
+    document.body.append(modal);
+    panel.querySelector("button").onclick = function () {
+      const closed = window.BiddingProjectStore.deadlineState({ deadline: project.deadline }).key === "closed";
+      modal.querySelector("strong").textContent = "确认恢复“" + project.name + "”？";
+      modal.querySelector(".info-alert span").textContent = (closed ? "投标已截止，请先核对最新公告和截止时间。恢复项目不会延长投标期限。" : "") +
+        "项目将回到" + stop.stage + "阶段，保留原有资料和终止记录，恢复相应任务。";
+      openLayer(modal.id);
+    };
+    modal.querySelector(".primary-btn").onclick = function () {
+      try {
+        window.OpportunityStore?.refresh();
+        const active = window.BiddingProjectStore.restore(project.id, stop.at);
+        closeLayers();
+        window.showToast("项目已恢复");
+        window.location.href = window.BiddingProjectStore.entry(active) + "?id=" + encodeURIComponent(active.id) + "&restored=" + Date.now();
+      } catch (error) { window.showToast(error.message, "warning"); }
+    };
+  }
+
+  function archivedVersions(content, project, activeKey) {
+    const api = window.BiddingBidVersions;
+    content.className = "workspace-content";
+    content.innerHTML = '<header class="content-heading"><div><h2>' + tabs.find(tab => tab.key === activeKey).label +
+      '</h2><p>版本及审核记录只读，点击文件查看对应正文。</p></div></header><div class="card archive-versions"></div>';
+    const list = content.lastElementChild;
+    const generating = project.stageDetail === "AI 自动生成中";
+    if (generating && !window.BiddingDemoSession.sessionStorage.getItem("biddingBidVersions:v1:" + project.id)) {
+      list.textContent = "标书生成已停止，尚无可预览的版本。";
+      return;
+    }
+    const versions = api.load(project);
+    const base = api.getDraftBase(project, versions);
+    versions.reverse().forEach(function (version) {
+      const row = document.createElement("article");
+      const status = api.statusMeta(version);
+      const paused = version.review.status === "pending" || version.check.status === "checking";
+      row.innerHTML = '<div><strong></strong><p></p></div><div class="inline-actions"></div>';
+      row.querySelector("strong").textContent = version.number + " · " + (paused ? "终止前：" : "") + status.label;
+      row.querySelector("p").textContent = version.note + " · " + version.createdBy + " · " + api.formatDateTime(version.createdAt);
+      api.reviewHistory(version).forEach(function (event) {
+        const line = document.createElement("p");
+        line.textContent = [event.action, event.by, api.formatDateTime(event.at), event.reason].filter(Boolean).join(" · ");
+        row.firstChild.append(line);
+      });
+      ["technical", "business"].forEach(function (key) {
+        const snapshot = api.loadSnapshot(project, version.id, key);
+        if (generating && !snapshot) return;
+        const draft = project.termination && version.id === base && activeKey === "writing" && project.stage === "标书编制" &&
+          JSON.parse(window.BiddingDemoSession.sessionStorage.getItem("biddingWordFlow:v1:" + project.id + ":" + key) || "null");
+        const hasDraft = Array.isArray(draft?.pages) && JSON.stringify(draft.pages) !== JSON.stringify(snapshot);
+        const button = document.createElement("button");
+        const name = key === "technical" ? "技术标" : "商务标";
+        button.type = "button";
+        button.className = "secondary-btn compact-btn";
+        button.innerHTML = '<span class="btn-icon">' + icon.file + '</span><span>预览' + name + '</span>';
+        button.onclick = () => window.BiddingFilePreview.open({ profile: "bid-" + key, name: name + "_" + version.number + ".docx",
+          projectId: project.id, versionId: version.id, context: project.name });
+        row.lastChild.append(button);
+        if (hasDraft) {
+          const preview = button.cloneNode(true);
+          preview.lastChild.textContent = name + "草稿";
+          preview.onclick = () => window.BiddingFilePreview.open({ profile: "bid-" + key, name: name + "草稿.docx",
+            projectId: project.id, versionId: "draft", context: project.name });
+          row.lastChild.append(preview);
+        }
+      });
+      if (row.lastChild.children.length) list.append(row);
+    });
+    if (!list.children.length) list.textContent = "标书生成已停止，尚无可预览的版本。";
+  }
+
+  function applyArchiveView(root, activeKey, project) {
+    const stopped = window.BiddingProjectStore.terminated(project);
+    document.body.classList.add("archive-readonly");
+    if (stopped) archiveBanner(root, project);
+    const content = document.querySelector(".workspace-content");
+    if (activeKey === "files" || activeKey === "analysis") {
+      const heading = content.querySelector(".content-heading p");
+      if (heading) heading.textContent = activeKey === "files" ? "查看归档时保留的招标文件及附件。" : "查看已完成的解析结果、投标事项及材料处理记录。";
+      if (activeKey === "files" && stopped && (project.termination.status === "parsing" || project.filesChanged)) {
+        document.getElementById("fileParseStatusCard")?.classList.add("hidden");
+        content.querySelectorAll(".file-parse-status").forEach(node => { node.className = "status-tag gray"; node.textContent = "解析未完成"; });
+      }
+    } else if (activeKey !== "delivery" || stopped) archivedVersions(content, project, activeKey);
+  }
+
+  function watchWorkspace(project) {
+    const storage = window.BiddingDemoSession.localStorage;
+    window.addEventListener("storage", function (event) {
+      if (!storage.matchesKey(event.key, project.opportunityId ? "biddingOpportunityPrototype:v1" : "biddingProjects:v1")) return;
+      window.OpportunityStore?.refresh();
+      const latest = window.BiddingProjectStore.get(project.id);
+      if (!latest || latest.status !== project.status || latest.termination?.at !== project.termination?.at) {
+        window.location.replace(window.location.href.split("?")[0] + "?id=" + encodeURIComponent(project.id) + "&view=" + Date.now());
+      }
+    });
+  }
+
   function initWorkspace() {
     const root = document.getElementById("projectWorkspaceHeader");
     if (!root) { initLayers(); return; }
@@ -296,6 +428,9 @@
     if (root) root.innerHTML = buildWorkspaceHeader(activeKey, project);
     if (!applyDeliveryGuard(activeKey, project)) applyProjectState(activeKey, project);
     if (root && window.ProjectWorkspaceData) window.ProjectWorkspaceData.source(root, project);
+    if (!project.termination) renderLifecycle(root.querySelector(".project-identity-main"), project);
+    if (project.status === "archived") applyArchiveView(root, activeKey, project);
+    watchWorkspace(project);
     initLayers();
   }
 
@@ -305,6 +440,7 @@
     window.projectPrototype.currentProject = project;
     root.innerHTML = buildWorkspaceHeader(document.body.getAttribute("data-project-section") || "files", project);
     if (window.ProjectWorkspaceData) window.ProjectWorkspaceData.source(root, project);
+    if (!project.termination) renderLifecycle(root.querySelector(".project-identity-main"), project);
   }
   window.projectPrototype = { openLayer: openLayer, closeLayers: closeLayers, applyProjectState: applyProjectState, updateHeader: updateHeader };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initWorkspace);

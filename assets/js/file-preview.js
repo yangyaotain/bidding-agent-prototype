@@ -179,7 +179,9 @@
     if (!bidDocument) return null;
     let pages = bidDocument.pages;
     if (project && window.BiddingBidVersions) {
-      const snapshot = params.get("versionId") ? window.BiddingBidVersions.loadSnapshot(project, params.get("versionId"), documentKey, params.get("archiveBatchId")) : null;
+      const draft = project.termination && params.get("versionId") === "draft" &&
+        JSON.parse(window.BiddingDemoSession.sessionStorage.getItem("biddingWordFlow:v1:" + project.id + ":" + documentKey) || "null");
+      const snapshot = draft?.pages || (params.get("versionId") ? window.BiddingBidVersions.loadSnapshot(project, params.get("versionId"), documentKey, params.get("archiveBatchId")) : null);
       if (Array.isArray(snapshot)) pages = snapshot.map(function (html, i) { return { number: i + 1, html: html }; });
     }
     const sections = (bidDocument.outline || []).map(function (item) {
