@@ -604,6 +604,13 @@
     const pageNumbers = one("#resultMatterPageNumbers");
     const prevButton = one("#resultMatterPrev");
     const nextButton = one("#resultMatterNext");
+    const matterTabs = all("[data-result-filter]");
+    const matterStatus = one("#matterStatusFilter");
+    const currentProject = window.projectPrototype.currentProject;
+    // Keep the opening rows stable when a decision changes. Category tabs retain code order.
+    const firstCodes = currentProject.workspaceProfile ? [] : ["ZG-001", "PF-001", "SW-001", "PF-003", "JS-002"];
+    const firstRows = firstCodes.map(code => matterRows.find(row => one(".matter-code", row).textContent === code)).filter(Boolean);
+    const overviewRows = firstRows.concat(matterRows.filter(row => !firstRows.includes(row)));
 
     function pageSequence(totalPages, currentPage) {
       if (totalPages <= 7) return Array.from({ length: totalPages }, function (_, index) { return index + 1; });
@@ -618,7 +625,16 @@
     }
 
     function renderMatterPage() {
-      const filteredRows = matterRows.filter(function (row) { return activeMatterFilter === "all" || row.getAttribute("data-result-category") === activeMatterFilter; });
+      const query = window.BiddingQuery.value("matterSearch").trim().toLowerCase();
+      const rows = activeMatterFilter === "all" ? overviewRows : matterRows;
+      const matches = rows.filter(row => (!matterStatus.value || row.dataset.resultStatus === matterStatus.value) &&
+        (!query || row.dataset.matterSearch.includes(query)));
+      const filteredRows = activeMatterFilter === "all" ? matches : matches.filter(row => row.dataset.resultCategory === activeMatterFilter);
+      matterTabs.forEach(button => {
+        const key = button.dataset.resultFilter;
+        button.classList.toggle("active", key === activeMatterFilter);
+        one("b", button).textContent = key === "all" ? matches.length : matches.filter(row => row.dataset.resultCategory === key).length;
+      });
       const total = filteredRows.length;
       const totalPages = Math.max(1, Math.ceil(total / matterPageSize));
       matterPage = Math.min(Math.max(1, matterPage), totalPages);
@@ -627,6 +643,8 @@
       const fragment = document.createDocumentFragment();
       filteredRows.slice(start, end).forEach(function (row) { fragment.appendChild(row.cloneNode(true)); });
       tableBody.replaceChildren(fragment);
+      one("#matterEmptyState").classList.toggle("hidden", total !== 0);
+      one(".matter-pagination").classList.toggle("hidden", total === 0);
       one("#resultMatterTotal").textContent = String(total);
       prevButton.disabled = matterPage <= 1;
       nextButton.disabled = matterPage >= totalPages;
@@ -636,12 +654,22 @@
       }).join("");
     }
 
-    all("[data-result-filter]").forEach(function (button) {
+    function queryMatters() {
+      matterPage = 1;
+      renderMatterPage();
+    }
+    window.BiddingQuery.bind("matterSearch", ["matterStatusFilter"], queryMatters, "resetMatterFilters");
+    one("#resetMatterFilters").addEventListener("click", function () {
+      one("#matterSearch").value = "";
+      matterStatus.value = "";
+      activeMatterFilter = "all";
+      queryMatters();
+    });
+    matterTabs.forEach(function (button) {
       button.addEventListener("click", function () {
         activeMatterFilter = button.getAttribute("data-result-filter");
-        matterPage = 1;
-        all("[data-result-filter]").forEach(function (item) { item.classList.toggle("active", item === button); });
-        renderMatterPage();
+        window.BiddingQuery.apply("matterSearch");
+        queryMatters();
       });
     });
     pageSizeSelect.addEventListener("change", function () {
@@ -657,7 +685,6 @@
       matterPage = Number(button.getAttribute("data-result-page"));
       renderMatterPage();
     });
-    const currentProject = window.projectPrototype.currentProject;
     const processRecords = { ...currentProject.analysisHandling };
     const rerunScoreButton = one("#rerunScoreForecast");
     const materials = window.ProjectAnalysisMaterials.init({
@@ -741,23 +768,25 @@
 
     function refreshScoreForecastResult(result, persist) {
       const current = window.projectPrototype.currentProject;
-      const { score, business, qualified, missing, materials: count } = result;
+      const { score, business, qualified, missing, unmet, pending, materials: count } = result;
+      const disqualified = result.qualificationStatus === "unmet";
+      const qualificationText = qualified ? "满足" : disqualified ? "不满足" : "待补充";
       one("#resultForecastScore").textContent = score;
       one("#businessForecastScore").textContent = "预测 " + business + " 分";
       one("#businessReadinessTrack").style.width = business * 10 + "%";
       one("#businessReadinessValue").textContent = business * 10 + "%";
       const badge = one(".result-title-line .status-tag");
-      badge.textContent = missing ? "待补充材料" : "综合可行";
-      badge.className = "status-tag " + (missing ? "orange" : "green");
-      one(".result-title-line > strong").textContent = qualified ? "建议投标" : "建议完善后编制";
+      badge.textContent = unmet ? unmet + " 项不满足" : missing ? "待补充材料" : pending ? "待确认" : "综合可行";
+      badge.className = "status-tag " + (unmet ? "red" : missing || pending ? "orange" : "green");
+      one(".result-title-line > strong").textContent = disqualified ? "资格条件不满足" : !qualified ? "建议完善后编制" : unmet ? "建议复核投标风险" : "建议投标";
       const quick = one(".forecast-quick-list > div:nth-child(2) strong");
-      quick.textContent = qualified ? "满足" : "待补充";
-      quick.className = qualified ? "green-text" : "matter-gap";
-      one(".readiness-row:first-child strong").textContent = qualified ? "100%" : "待补充";
+      quick.textContent = qualificationText;
+      quick.className = qualified ? "green-text" : disqualified ? "matter-unmet" : "matter-gap";
+      one(".readiness-row:first-child strong").textContent = qualified ? "100%" : qualificationText;
       one(".readiness-row:first-child .readiness-track b").style.width = qualified ? "100%" : "0%";
       const attention = one(".readiness-list").previousElementSibling.querySelector(".status-tag");
-      attention.textContent = missing ? missing + " 项待补充" : "证明已齐全";
-      attention.className = "status-tag " + (missing ? "orange" : "green");
+      attention.textContent = missing ? missing + " 项待补充" : result.coverage < 100 ? "证明未齐全" : "证明已齐全";
+      attention.className = "status-tag " + (result.coverage < 100 ? "orange" : "green");
       one(".readiness-row:last-child strong").textContent = result.coverage + "%";
       one(".readiness-row:last-child .readiness-track b").style.width = result.coverage + "%";
       const factors = all(".readiness-factor-list > span");
@@ -767,18 +796,20 @@
         one("i", node).textContent = good ? "+" : "−";
         one("em", node).textContent = text;
       }
-      factor(0, qualified, qualified ? "资格证明已核对" : "资格证明待补充或核验");
+      factor(0, qualified, qualified ? "资格证明已核对" : disqualified ? "已核实不满足资格条件" : "资格证明待补充或核验");
       if (current.workspaceProfile) {
         factor(1, count > 0, "本项目已关联 " + count + " 份响应材料");
-        factor(2, !missing, missing ? missing + " 项要求仍缺少有效证明" : "已核对所需证明材料");
-        factor(3, false, "报价及关键承诺仍需人工确认");
+        factor(2, result.coverage === 100, result.coverage < 100 ? "部分要求缺少有效证明" : "已核对所需证明材料");
+        factor(3, !pending && !unmet, unmet ? unmet + " 项不满足，请核对影响" : pending ? pending + " 项待人工确认" : "相关条款及承诺已确认");
       } else {
         factor(1, result.cases > 0, "已核对 " + result.cases + " 份同类运维业绩证明");
         factor(2, result.peopleDone, result.peopleDone ? "人员证书及社保证明已核对" : "项目人员证明尚未齐全");
         factor(3, result.certsDone, result.certsDone ? "企业认证材料已核对" : "待补充 " + result.certificates);
       }
-      one("#resultRecommendationText").textContent = (qualified ? "资格条件已满足。" : "请先核对并补齐资格证明。") +
-        (missing ? "仍有 " + missing + " 项投标事项缺少有效证明，请在事项列表核对材料缺口。" : "当前事项所需证明已齐全。") + "报价、偏离及关键承诺仍需人工确认。";
+      one("#resultRecommendationText").textContent = (qualified ? "资格条件已满足。" : disqualified ? "资格条件不满足，请优先复核否决风险。" : "请先核对并补齐资格证明。") +
+        (unmet ? unmet + " 项要求不满足，请核对具体影响。" : "") +
+        (missing ? missing + " 项待补充有效证明。" : result.coverage === 100 ? "当前事项所需证明已齐全。" : "") +
+        (pending ? pending + " 项条款或承诺待人工确认。" : "");
       one(".result-evidence-line").textContent = "已解析 34 页 · 识别 93 项要求 · 关联 " + count + " 份响应材料 · 拆解 7 项评分因素";
       if (persist && current.analysis) saveCurrentProject({ analysis: { ...current.analysis, forecastScore: score, forecastAt: new Date().toISOString() } });
     }

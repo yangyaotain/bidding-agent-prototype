@@ -3,13 +3,154 @@
 
   const evidence = window.OpportunityEvidence;
   const knowledge = window.KnowledgePrototypeData;
-  const labels = { unmet: "不满足", satisfied: "已满足", ai: "AI处理" };
-  const tones = { unmet: "red", satisfied: "green", ai: "blue" };
+  const rules = {
+    satisfied: { label: "已满足", tone: "green", text: "有效证明已覆盖要求，或相关条款和承诺已经人工确认可以履行。" },
+    ready: { label: "可响应", tone: "blue", text: "可依据招标要求和已有资料直接编写，无需补证或确认承诺。尚不代表已完成编制或获得满分。" },
+    missing: { label: "待补充", tone: "orange", text: "必要信息或有效证明不足，暂时无法判断。请在【处理】中补充并核验材料。" },
+    pending: { label: "待确认", tone: "orange", text: "报价、商务条款、技术参数或履约承诺需人工判断。请在【处理】中确认能否满足。" },
+    unmet: { label: "不满足", tone: "red", text: "已有明确依据证实无法满足要求。仅缺少材料时归为「待补充」。" }
+  };
+
+  function initRuleHelp(tag) {
+    const trigger = document.getElementById("matterRuleTrigger");
+    const panel = document.getElementById("matterRules");
+    panel.innerHTML = "<strong>满足情况判断标准</strong>" + Object.values(rules).map(rule =>
+      "<div>" + tag(rule.tone, rule.label) + "<span>" + rule.text + "</span></div>").join("");
+    let pinned = false, timer;
+    function hide() {
+      window.clearTimeout(timer);
+      pinned = false;
+      panel.hidden = true;
+      trigger.setAttribute("aria-expanded", "false");
+    }
+    function show() {
+      window.clearTimeout(timer);
+      if (!panel.hidden) return;
+      panel.hidden = false;
+      trigger.setAttribute("aria-expanded", "true");
+      const rect = trigger.getBoundingClientRect();
+      const below = window.innerHeight - rect.bottom - 20;
+      const above = rect.top - 20;
+      panel.style.maxHeight = Math.max(below, above) + "px";
+      const top = below >= panel.offsetHeight || below >= above ? rect.bottom + 8 : rect.top - panel.offsetHeight - 8;
+      panel.style.top = top + "px";
+      panel.style.left = Math.max(12, Math.min(rect.left + (rect.width - panel.offsetWidth) / 2, window.innerWidth - panel.offsetWidth - 12)) + "px";
+    }
+    function leave() {
+      if (!pinned) timer = window.setTimeout(hide, 180);
+    }
+    trigger.addEventListener("mouseenter", show);
+    trigger.addEventListener("focus", show);
+    trigger.addEventListener("mouseleave", leave);
+    trigger.addEventListener("blur", () => { if (!pinned) hide(); });
+    trigger.addEventListener("click", () => {
+      if (pinned) return hide();
+      show();
+      pinned = true;
+    });
+    panel.addEventListener("mouseenter", () => window.clearTimeout(timer));
+    panel.addEventListener("mouseleave", leave);
+    document.addEventListener("click", event => {
+      if (!panel.hidden && !trigger.contains(event.target) && !panel.contains(event.target)) hide();
+    });
+    document.addEventListener("keydown", event => {
+      if (!panel.hidden && (event.key === "Escape" || event.key === "Tab")) hide();
+    });
+    document.addEventListener("scroll", event => {
+      if (!panel.hidden && event.target !== panel) hide();
+    }, true);
+    window.addEventListener("resize", hide);
+  }
   const verdicts = { pending: "待核验", valid: "符合要求", invalid: "不符合要求", expired: "已过期", reference: "供参考" };
   const verdictTones = { pending: "orange", valid: "green", invalid: "red", expired: "red", reference: "blue" };
   const previewIcon = '<span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></span>';
   const removeIcon = '<span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg></span>';
   const folderIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18"/></svg>';
+
+  // Only the built-in procurement dossier uses these clauses and prior decisions.
+  const businessClauses = [
+    ["投标有效期", "投标文件自投标截止之日起 90 日内有效。"],
+    ["履约担保", "签订合同前提交合同金额 5% 的履约保函。"],
+    ["服务期限", "自合同生效之日起连续提供 12 个月运维服务。"],
+    ["报价范围", "报价应覆盖人工、差旅、工具及税费等全部费用。"],
+    ["发票开具", "每期结算前按实际结算金额开具增值税发票。"],
+    ["验收条件", "季度验收以服务工单、考核记录和运维报告为依据。"],
+    ["人员更换", "更换核心人员须提前书面申请并取得采购人同意。"],
+    ["保密义务", "项目组成员须签署保密协议，合同终止后继续履行。"],
+    ["成果权属", "本项目定制开发的代码及配套文档归采购人所有。"],
+    ["分包限制", "未经采购人书面许可，不得将服务内容分包。"],
+    ["服务考核", "月度考核未达约定标准时按合同约定扣减服务费用。"],
+    ["争议处理", "协商不成的争议由采购人所在地有管辖权的法院处理。"],
+    ["合同终止", "合同终止后 10 个工作日内配合完成资料及账号移交。"]
+  ];
+  const deliveries = [
+    ["运维月报", "提供运维月报模板，包含工单统计、故障分析和改进措施。", "按工单、故障和改进计划整理月报目录及统计表。"],
+    ["移交清单", "列明服务期满时移交的文档、配置及操作手册。", "按资料类型编制移交清单，列明版本与接收人。"],
+    ["签章要求", "投标函及授权委托书须按规定签字盖章。", "请确认签署人授权范围及用印安排。", true],
+    ["电子文件", "电子响应文件须按技术标和商务标分别编制目录。", "按分册顺序建立目录及页码索引。"],
+    ["变更记录", "列明版本变更记录应包含的申请、审批及发布信息。", "按变更流程整理记录表字段。"],
+    ["季度报告", "每季度结束后 5 个工作日内提交服务总结。", "请确认季度统计和审核能否在规定期限内完成。", true],
+    ["培训资料", "提供面向业务人员与系统管理员的培训大纲。", "按岗位区分培训目标、内容与操作练习。"],
+    ["文件命名", "电子文件名应包含项目名称、投标人名称和分册名称。", "按要求列出各分册的文件名和格式。"]
+  ];
+  const technicalSections = [
+    ["日常巡检", "巡检频率、记录方式和异常跟进流程", ["服务器资源", "存储容量", "数据库连接池", "应用进程", "网络链路", "定时任务"]],
+    ["监控告警", "监测方法、告警分级和通知流程", ["接口延迟", "请求失败率", "消息积压", "内存使用率", "磁盘读写", "证书到期"]],
+    ["数据备份", "备份范围、存放方式和恢复验证步骤", ["业务数据库", "应用配置", "附件文件", "审计日志", "接口配置", "发布包"]],
+    ["安全管理", "审批权限、操作留痕及复核办法", ["账号开通", "权限变更", "远程访问", "敏感数据导出", "口令重置", "账号注销"]],
+    ["故障处置", "排查顺序、应急措施和恢复验证方法", ["登录异常", "接口超时", "服务中断", "数据不同步", "报表生成失败", "任务执行异常"]],
+    ["测试管理", "测试范围、执行步骤和缺陷跟踪方法", ["功能回归", "接口联调", "并发压力", "权限隔离", "浏览器兼容性", "故障切换"]],
+    ["版本管理", "责任分工、操作步骤及检查要点", ["需求评审", "代码合并", "版本封装", "上线审批", "灰度发布", "版本回退"]],
+    ["数据质量", "识别规则、处置流程和结果复核方法", ["重复记录", "关键字段缺失", "编码不一致", "时间戳异常", "无效关联", "数据对账差异"]],
+    ["应急演练", "演练场景、组织安排及复盘方法", ["机房断电", "网络中断", "主机宕机", "存储故障", "业务数据误删", "恶意访问"]],
+    ["服务管理", "处理流程、岗位分工和记录要求", ["工单受理", "问题分派", "工单升级", "服务回访", "问题复盘", "知识归档"]]
+  ];
+  function defaultClause(code) {
+    const number = Number(code.slice(3));
+    if (number < 2) return;
+    if (code.startsWith("SW")) {
+      const [title, requirement] = businessClauses[number - 2];
+      return { title, requirement, section: "商务条款", page: number < 9 ? 7 : 8, confirm: true,
+        advice: "请核对" + title + "条款，确认是否接受并记录偏离情况。", reference: "KB-TPL-002" };
+    }
+    if (code.startsWith("GS")) {
+      const [title, requirement, advice, confirm] = deliveries[number - 2];
+      return { title, requirement, advice, confirm, page: 10, section: "文件与交付" };
+    }
+    if (code === "JS-002") {
+      return { title: "紧急故障到场时限", section: "服务响应", page: 9, confirm: true, reference: "KB-TPL-004",
+        requirement: "发生 P1 级故障时，值班工程师须在接报后 30 分钟内到场。",
+        advice: "请核对值班地点和夜间通勤时间，确认能否在 30 分钟内到场。",
+        prior: { decision: "reject", note: "经服务负责人核实，夜间值班工程师最快需 60 分钟到场，无法满足 30 分钟到场要求。",
+          advice: "夜间最快 60 分钟到场，超出要求 30 分钟。请复核排班并说明技术偏离。", files: [] } };
+    }
+    if (code.startsWith("JS")) {
+      const group = Math.floor((number - 3) / 6);
+      const [section, scope, subjects] = technicalSections[group];
+      const subject = subjects[(number - 3) % 6];
+      const guidance = [
+        "列出检查项和记录字段，附异常工单跟踪表。",
+        "列出监测指标、告警接收人及升级路径，阈值以实际配置为准。",
+        "用备份清单和恢复演练记录说明如何验证数据完整性。",
+        "按申请、授权、执行和复核顺序列出责任岗位和审计记录。",
+        "先说明影响范围，再给出排查清单、应急操作和恢复判据。",
+        "列出测试用例和预期结果，说明缺陷修复后的复测方法。",
+        "按操作前、执行中和完成后三个阶段整理检查清单。",
+        "说明校验规则和异常定位方法，保留更正前后的核对记录。",
+        "列明演练触发条件、岗位分工、恢复检查与改进计划。",
+        "列出办理节点、责任岗位及工单记录示意。"
+      ];
+      return { title: subject + " · " + section, section, page: 15 + group,
+        requirement: "说明" + subject + "的" + scope + "。",
+        advice: "针对" + subject + "，" + guidance[group] };
+    }
+    if (code === "PF-006" || code === "PF-007") {
+      const training = code === "PF-007";
+      return { title: training ? "培训方案评分" : "应急预案评分", section: "技术评分", page: 14,
+        requirement: training ? "培训方案应覆盖课程安排、实操辅导和效果评估。" : "应急预案应明确故障升级、跨组协同和恢复验证流程。",
+        advice: training ? "分别编写培训计划、上机练习及考核方法。" : "按故障等级列出升级路径、协同岗位及恢复检查表。" };
+    }
+  }
 
   function planFor(project, item, library) {
     const needs = [], matched = [], covered = new Set();
@@ -38,7 +179,10 @@
     }
     function reference(id, reason) { link(library.get(id), "", reason, true); }
 
-    if (project.workspaceProfile && item.category === "qualification") {
+    if (item.clause) {
+      plan.confirm = item.clause.confirm;
+      if (item.clause.reference) reference(item.clause.reference, "用于填写偏离说明，实际履约条件以人工核对结果为准。");
+    } else if (project.workspaceProfile && item.category === "qualification") {
       plan.group = "资格证明";
       const match = evidence.matchQualification({ name: project.name, qualification: item.requirement, deadline: project.deadline, summary: project.sourceSummary });
       evidence.qualificationViewRows(match).forEach(row => {
@@ -51,8 +195,8 @@
       });
       if (!needs.length) needs.push("项目资格证明");
     } else if (item.category === "business") {
-      plan.empty = "待人工确认";
-      plan.advice = "按企业实际情况核对报价、付款及履约条款，偏离与承诺须人工确认。";
+      plan.confirm = true;
+      plan.advice = project.workspaceProfile ? "请核对报价、付款和履约条款，确认能否接受及有无偏离。" : "请确认能否接受按季度验收付款，并说明是否存在偏离。";
       reference("KB-TPL-002", "对照商务条款、响应内容与偏离说明，具体承诺需人工确认。");
     } else if (project.workspaceProfile) {
       if (item.category === "score") {
@@ -60,10 +204,16 @@
         if (item.template === "PF-005") needs.push("同类项目业绩证明");
       } else if (item.category === "delivery") {
         reference("KB-TPL-006", "可参考封面和目录结构，签章及递交要求以本项目文件为准。");
-      } else if (/数据安全|安全保障|信息安全/.test(item.requirement)) {
-        reference("KB-SOL-137", "可参考安全治理、技术防护及应急体系的编写结构。");
-      } else if (/运维|应急/.test(item.requirement)) {
-        reference("KB-SOL-064", "可参考运维流程和故障应急措施。");
+      } else if (item.category === "technical") {
+        if (/承诺|偏离|响应时效|响应时间|技术参数|服务时限|可用率|驻场|\d+\s*(分钟|小时)/.test(item.requirement)) {
+          plan.confirm = true;
+          plan.advice = "请核对实际服务能力，确认能否满足技术指标及履约要求。";
+        }
+        if (/数据安全|安全保障|信息安全/.test(item.requirement)) {
+          reference("KB-SOL-137", "可参考安全治理、技术防护及应急体系的编写结构。");
+        } else if (/运维|应急/.test(item.requirement)) {
+          reference("KB-SOL-064", "可参考运维流程和故障应急措施。");
+        }
       }
     } else {
       switch (item.template) {
@@ -91,11 +241,12 @@
           break;
         case "JS-031":
           plan.advice = "按 P1 至 P4 分级编制响应时效表，承诺时间须人工确认。";
-          plan.empty = "待人工确认";
+          plan.confirm = true;
           reference("KB-TPL-004", "可按响应参数、偏离说明等字段编制技术偏离表。");
           break;
         case "GS-006":
-          plan.advice = "将重大故障报告纳入交付清单，明确处置后 3 日内提交。";
+          plan.confirm = true;
+          plan.advice = "请确认能否在故障处置后 3 日内提交报告，再将时限纳入交付清单。";
           reference("KB-SOL-064", "运维方案包含故障应急处置和服务报告编制流程。");
           break;
       }
@@ -103,7 +254,7 @@
     return plan;
   }
 
-  function evaluate(item, files) {
+  function evaluate(item, files, decision) {
     const plan = item.plan;
     const manual = files.map(file => {
       const checks = (file.checks || []).filter(need => plan.needs.includes(need));
@@ -113,16 +264,27 @@
       return { ...file, checks, verdict, reason };
     });
     const missing = plan.needs.filter(need => !plan.covered.has(need) && !manual.some(file => file.verdict === "valid" && file.checks.includes(need)));
-    const status = missing.length ? "unmet" : plan.needs.length ? "satisfied" : item.initial;
+    let status = "ready";
+    if (plan.needs.length) {
+      status = !missing.length ? "satisfied" : decision === "reject" ? "unmet" : "missing";
+    } else if (plan.confirm) {
+      status = decision === "accept" ? "satisfied" : decision === "reject" ? "unmet" : "pending";
+    }
     const filesAll = plan.matched.concat(manual);
     let advice = plan.advice;
-    if (missing.length) {
+    if (status === "unmet") {
+      advice = item.category === "qualification" ? "已核实不具备所需资格，请复核投标资格及否决风险。"
+        : item.category === "score" ? "已核实无法满足全部评分要求，请按有效材料评估可得分数。"
+        : "已确认无法满足该要求，请说明偏离及影响，避免作出无法履行的承诺。";
+    } else if (missing.length) {
       const remaining = missing.join("、").length > 40 ? (plan.group + "，共 " + missing.length + " 项待核对") : missing.slice(0, 2).join("、") + (missing.length > 2 ? "等 " + missing.length + " 项材料" : "");
       advice = (plan.needs.length > missing.length ? "已核对部分材料，尚需补充" : "请补充并核对") + remaining + "。";
     } else if (plan.needs.length) {
       advice = "已核对" + (plan.needs.length === 1 ? plan.needs[0] : plan.group) + "，可纳入对应投标章节。";
-    } else if (manual.length) {
-      advice = "结合补充材料编制响应，具体参数及承诺须人工确认。";
+    } else if (plan.confirm && status === "satisfied") {
+      advice = "已人工确认可以履行，请按确认的条件编制响应。";
+    } else if (!plan.confirm && manual.length) {
+      advice = "可结合招标要求和补充的参考材料编制响应。";
     }
     return { missing, status, advice, files: filesAll, manual };
   }
@@ -180,6 +342,7 @@
     const attachmentList = byId("resultProcessAttachments");
     const input = byId("resultProcessFileInput");
     const note = byId("resultProcessNote");
+    const decision = byId("matterDecision");
     const drawer = byId("matterDetailDrawer");
     const sourceTab = byId("matterSourceTab");
     const materialTab = byId("matterMaterialTab");
@@ -188,15 +351,20 @@
     const processModal = byId("resultProcessModal");
     let active, draft, sourceGroups;
     const tag = (tone, text) => '<span class="status-tag ' + tone + '">' + esc(text) + '</span>';
+    const statusTag = key => tag(rules[key].tone, rules[key].label);
+    initRuleHelp(tag);
+    byId("matterStatusFilter").insertAdjacentHTML("beforeend", Object.entries(rules).map(([key, rule]) =>
+      '<option value="' + key + '">' + rule.label + '</option>').join(""));
     const previewButton = index => '<button type="button" class="text-btn compact-btn" data-material-preview="' + index + '">' + previewIcon + '预览</button>';
     function fileLabel(name, description, multiple) {
       return (multiple ? folderIcon : icon(name)) + '<span class="matter-link-copy"><strong title="' + esc(name) + '">' + esc(name) + '</strong><small>' + description + '</small></span>';
     }
     function summary(item) {
       const { files, missing, manual } = item.result;
-      const warning = missing.length ? '<span class="matter-gap">待补充 ' + missing.length + ' 项</span>' : "";
+      const confirmedGap = item.result.status === "unmet";
+      const warning = missing.length ? '<span class="matter-gap">' + (confirmedGap ? "缺少证明 " : "待补充 ") + missing.length + ' 项</span>' : "";
       if (!files.length) {
-        const text = missing.length ? "待补充材料" : item.plan.empty;
+        const text = missing.length ? (confirmedGap ? "暂无有效证明" : "待补充材料") : item.plan.empty;
         return '<button class="matter-link matter-empty' + (missing.length ? ' matter-gap' : '') + '" type="button" data-material-detail>' + folderIcon + text + '</button>';
       }
       const many = files.length > 1;
@@ -211,13 +379,15 @@
       if (warning) origin.push(warning);
       return '<button class="matter-link" type="button" data-material-detail>' + fileLabel(name, origin.filter(Boolean).join(" · "), many) + '</button>';
     }
+    const recordFor = item => records[item.code] || item.clause?.prior;
     function render(item) {
-      const record = records[item.code];
-      const result = item.result = evaluate(item, record?.files || []);
+      const record = recordFor(item);
+      const result = item.result = evaluate(item, record?.files || [], record?.decision);
+      if (record?.advice && result.status === "unmet") result.advice = record.advice;
       const row = item.row;
       row.dataset.resultStatus = result.status;
       row.children[2].innerHTML = '<span class="matter-strategy">' + esc(result.advice) + '</span>';
-      row.children[3].innerHTML = tag(tones[result.status], labels[result.status]);
+      row.children[3].innerHTML = statusTag(result.status);
       row.children[5].innerHTML = summary(item);
       const materialButton = row.querySelector("[data-material-detail]");
       materialButton.setAttribute("aria-controls", drawer.id);
@@ -235,6 +405,12 @@
       const data = button.dataset;
       const code = row.querySelector(".matter-code").textContent;
       const category = row.dataset.resultCategory;
+      const clause = !project.workspaceProfile && defaultClause(code);
+      if (clause) {
+        Object.assign(data, { title: clause.title, section: clause.section, page: String(clause.page), original: clause.requirement });
+        row.children[1].textContent = clause.requirement;
+        row.querySelector(".matter-strategy").textContent = clause.advice;
+      }
       const title = project.workspaceProfile ? data.section : data.title;
       const sources = [];
       if (project.workspaceProfile) {
@@ -251,9 +427,10 @@
         sources.push({ file: main.name, section: data.section, original: "" });
       }
       if (!sources.length) sources.push({ ...data });
-      const item = { code, row, category, title, sources, template: row.dataset.matterTemplate, requirement: row.children[1].textContent,
-        initial: row.children[3].textContent.trim() === "已满足" ? "satisfied" : "ai", advice: row.querySelector(".matter-strategy").textContent };
+      const item = { code, row, category, title, sources, clause, template: row.dataset.matterTemplate, requirement: row.children[1].textContent,
+        advice: row.querySelector(".matter-strategy").textContent };
       item.plan = planFor(project, item, library);
+      row.dataset.matterSearch = [code, title, row.querySelector(".matrix-type").textContent, item.requirement].join(" ").toLowerCase();
       items.set(code, item);
       button.className = "result-source-btn matter-link";
       button.innerHTML = fileLabel(sources[0].file, esc(position(sources[0])) + (sources.length > 1 ? " 等" + sources.length + "处" : ""));
@@ -280,7 +457,8 @@
 
     function gaps(result) {
       if (!result.missing.length) return "";
-      return '<div class="matter-gaps"><strong>待补充材料</strong><ul>' + result.missing.map(need => '<li>' + esc(need) + '</li>').join("") + '</ul></div>';
+      const heading = result.status === "unmet" ? "未获有效证明的要求" : "待补充材料";
+      return '<div class="matter-gaps"><strong>' + heading + '</strong><ul>' + result.missing.map(need => '<li>' + esc(need) + '</li>').join("") + '</ul></div>';
     }
 
     function facts(entries) {
@@ -359,8 +537,8 @@
 
     function renderMaterials(newFiles = []) {
       const { files, status, manual, advice, missing } = active.result;
-      const record = records[active.code];
-      byId("matterDetailStatus").innerHTML = tag(tones[status], labels[status]);
+      const record = recordFor(active);
+      byId("matterDetailStatus").innerHTML = statusTag(status);
       materialTab.querySelector("b").textContent = files.length;
       const counts = [active.plan.matched.length && "知识库 " + active.plan.matched.length + " 份", manual.length && "人工补充 " + manual.length + " 份"];
       const priority = files.findIndex(file => ["expired", "invalid", "pending"].includes(file.verdict));
@@ -368,7 +546,7 @@
         const expanded = newFiles.length ? newFiles.includes(file.source?.demoFileToken) : i === Math.max(0, priority);
         return materialCard(file, i, expanded);
       });
-      const empty = missing.length ? "暂无可用材料，请点击【处理事项】补充。" : active.plan.empty;
+      const empty = missing.length ? (status === "unmet" ? "暂无有效证明，请核对人工处理说明。" : "暂无可用材料，请点击【处理事项】补充。") : active.plan.empty;
       materialPanel.innerHTML = '<h4>AI响应建议</h4><p class="matter-detail-text">' + esc(advice) + '</p>' + gaps(active.result) +
         '<h4 class="matter-material-heading">响应材料<small>' + counts.filter(Boolean).join(" · ") + '</small></h4>' +
         (cards.join("") || '<div class="matter-empty-state">' + esc(empty) + '</div>') +
@@ -447,8 +625,16 @@
       return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace("T", " ");
     }
     function updateGaps() {
-      byId("resultProcessGaps").innerHTML = gaps(evaluate(active, draft));
+      const result = evaluate(active, draft, decision.value);
+      const needsDecision = active.plan.confirm || result.missing.length > 0;
+      byId("matterDecisionField").hidden = !needsDecision;
+      if (!needsDecision) decision.value = "pending";
+      const badge = byId("resultProcessStatus");
+      badge.className = "status-tag " + rules[result.status].tone;
+      badge.textContent = rules[result.status].label;
+      byId("resultProcessGaps").innerHTML = gaps(result);
     }
+    decision.addEventListener("change", updateGaps);
     function renderUploads() {
       const needs = active.plan.needs;
       attachmentList.hidden = !draft.length;
@@ -466,13 +652,14 @@
     function openProcess(fromDetail = false) {
       if (fromDetail) processModal.dataset.returnLayer = drawer.id;
       else delete processModal.dataset.returnLayer;
-      const record = records[active.code];
+      const record = recordFor(active);
       draft = active.result.manual.map(file => ({ ...file, checks: file.checks.slice() }));
       byId("resultProcessCode").textContent = active.code;
       byId("resultProcessTitle").textContent = active.title;
       byId("resultProcessRequirement").textContent = active.requirement;
-      byId("resultProcessStatus").className = "status-tag " + tones[active.result.status];
-      byId("resultProcessStatus").textContent = labels[active.result.status];
+      decision.options[0].textContent = active.plan.confirm ? "暂未确认" : "按证明材料核验";
+      decision.options[1].hidden = decision.options[1].disabled = !active.plan.confirm;
+      decision.value = record?.decision || "pending";
       const matched = active.plan.matched;
       byId("resultProcessKnowledge").innerHTML = matched.length ? '<h4>已匹配材料</h4>' + matched.map((file, i) =>
         '<div class="matter-readonly">' + icon(file.name) + '<strong>' + esc(file.name) + '<small>知识库 · ' + verdicts[file.verdict] + '</small></strong>' + previewButton(i) + '</div>').join("") : "";
@@ -540,11 +727,13 @@
     });
     byId("saveResultProcess").addEventListener("click", () => {
       if (!note.value.trim()) return toast("请填写处理说明", "warning", note);
-      if (active.result.status === "unmet" && !draft.length && !records[active.code]?.files.length) return toast("该事项缺少真实材料，请上传附件", "warning", ".result-process-upload");
+      if (active.result.status === "missing" && decision.value !== "reject" && !draft.length && !records[active.code]?.files.length) {
+        return toast("该事项缺少真实材料，请上传附件", "warning", ".result-process-upload");
+      }
       const unchecked = draft.findIndex(file => file.verdict === "valid" && !file.checks.length);
       if (unchecked >= 0) return toast("请勾选该附件已证明的要求", "warning", attachmentList.children[unchecked]);
       const files = draft.map(({ reason, ...file }) => ({ ...file, source: file.source instanceof File ? window.BiddingDemoSession.fileHandle(file.source) : file.source }));
-      const record = { note: note.value.trim(), files, user: window.AppCurrentUser.name, at: timestamp(), status: evaluate(active, files).status };
+      const record = { note: note.value.trim(), files, user: window.AppCurrentUser.name, at: timestamp(), decision: decision.value, status: evaluate(active, files, decision.value).status };
       try {
         save(active.code, record);
       } catch (error) {
@@ -564,23 +753,26 @@
       } else {
         window.projectPrototype.closeLayers();
       }
-      window.showTransientToast(record.status === "unmet" ? "处理已保存，仍有材料待补充或核验" : "处理已保存，可以重新预测评分", "success");
+      window.showTransientToast("处理已保存，当前满足情况为「" + rules[record.status].label + "」", "success");
     });
 
     function metrics() {
       const list = Array.from(items.values());
       const qualification = items.get("ZG-001").result;
-      const missing = list.filter(item => item.result.status === "unmet");
+      const missing = list.filter(item => item.result.status === "missing").length;
+      const unmet = list.filter(item => item.result.status === "unmet").length;
+      const pending = list.filter(item => item.result.status === "pending").length;
       const unique = new Set(list.flatMap(item => item.result.files.map(file => file.record?.id || file.source?.demoFileToken || file.name)));
       const people = list.find(item => item.template === "PF-004");
       const certs = list.find(item => item.template === "PF-006");
       const peopleDone = people.result.status === "satisfied";
       const certsDone = certs.result.status === "satisfied";
       const proofItems = list.filter(item => item.plan.needs.length);
-      const coverage = Math.round(100 * (proofItems.length - missing.length) / proofItems.length);
+      const coverage = Math.round(100 * proofItems.filter(item => !item.result.missing.length).length / proofItems.length);
       // Keep the project's existing illustrative score components. Only complete evidence groups earn the improvement.
-      const business = 6 + (project.workspaceProfile ? (missing.some(item => item.category === "score") ? 0 : 2) : (peopleDone ? 2 : 0) + (certsDone ? 2 : 0));
-      return { materials: unique.size, coverage, qualified: !qualification.missing.length, missing: missing.length, peopleDone, certsDone, business, score: 20 + 58 + business,
+      const business = 6 + (project.workspaceProfile ? (proofItems.some(item => item.category === "score" && item.result.missing.length) ? 0 : 2) : (peopleDone ? 2 : 0) + (certsDone ? 2 : 0));
+      return { materials: unique.size, coverage, qualified: qualification.status === "satisfied", qualificationStatus: qualification.status, unmet, pending,
+        missing, peopleDone, certsDone, business, score: 20 + 58 + business,
         cases: list.find(item => item.template === "PF-005").result.files.filter(file => file.verdict === "valid").length,
         certificates: certs.result.missing.join("、") };
     }
