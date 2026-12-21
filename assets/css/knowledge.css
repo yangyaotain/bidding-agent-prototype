@@ -457,6 +457,49 @@
   gap: 8px;
 }
 
+.knowledge-contract-range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: var(--font-size-control);
+  white-space: nowrap;
+}
+
+.knowledge-contract-range input.knowledge-select {
+  width: 144px;
+  padding-inline: 9px;
+  font-family: inherit;
+}
+
+[data-knowledge-section="cases"] :is(.knowledge-toolbar, .knowledge-filter-group) {
+  flex-wrap: wrap;
+}
+
+[data-knowledge-section="cases"] .knowledge-search {
+  flex: 1 1 266px;
+  max-width: 380px;
+  min-width: 0;
+}
+
+@media (max-width: 1480px) {
+  [data-knowledge-section="cases"] .knowledge-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  [data-knowledge-section="cases"] .knowledge-filter-group {
+    justify-content: flex-start;
+  }
+
+  [data-knowledge-section="cases"] .knowledge-search {
+    flex: none;
+    max-width: none;
+    width: 100%;
+  }
+}
+
 .knowledge-select {
   height: 40px;
   min-width: 122px;

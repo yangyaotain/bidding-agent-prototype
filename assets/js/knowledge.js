@@ -69,6 +69,8 @@
     const warnings = infos.filter(function (info) { return info.warning; });
     const expired = warnings.filter(function (info) { return info.key === "expired"; });
     if (expired.length) return { applicable: true, warning: true, label: expired.length + " 项证书已过期", tone: "red", dateText: expired[0].dateText };
+    const missing = warnings.filter(function (info) { return info.key === "missing"; });
+    if (missing.length) return { applicable: true, warning: true, key: "missing", label: missing.length + " 项日期待补充", tone: "orange", dateText: missing[0].dateText };
     if (warnings.length) return { applicable: true, warning: true, label: warnings.length + " 项证书临期", tone: "orange", dateText: warnings[0].dateText };
     if (infos.length) return { applicable: true, warning: false, label: "证书有效", tone: "green", dateText: "暂无到期预警" };
     return { applicable: false, warning: false, label: "未关联证书", tone: "gray", dateText: "" };
@@ -122,7 +124,11 @@
     });
   }
 
-  function validityCellHtml(item) {
+  function dateCellHtml(item, overview) {
+    if (item.category === "cases" && item.parseStatus !== "processing") {
+      const value = item.contractDate ? '<strong>' + escapeHtml(item.contractDate) + '</strong>' : '<span>待补充</span>';
+      return '<div class="knowledge-cell-stack">' + value + (overview ? '<small>合同签订时间</small>' : '') + '</div>';
+    }
     const info = itemValidity(item);
     if (!info.applicable) return '<span class="knowledge-validity-na">—</span>';
     return '<div class="knowledge-cell-stack knowledge-validity-cell"><span class="status-tag ' + info.tone + '">' + escapeHtml(info.label) + '</span><small title="' + escapeHtml(info.dateText) + '">' + escapeHtml(info.dateText) + '</small></div>';
@@ -162,7 +168,7 @@
     return '<div class="knowledge-row-actions">' + view + edit + archive + remove + '</div>';
   }
 
-  function commonRow(item, showCategory, showValidity) {
+  function commonRow(item, showCategory, showDate) {
     const status = recordStatus(item);
     const typeTags = status.key === "processing" ? "" : (item.tags || []).slice(0, 2).join(" · ");
     const categoryTitle = showCategory ? (item.categoryLabel || "知识资料") : status.key === "processing" ? "待识别" : (item.type || "资料");
@@ -175,7 +181,7 @@
       '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(categoryTitle) + '</strong><span>' + escapeHtml(categoryNote) + '</span></div></td>',
       '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(status.key === "processing" ? "后台解析中，完成后自动更新" : item.summary || item.description || "未填写") + '</strong><span>' + escapeHtml(typeTags) + '</span></div></td>',
       '<td><div class="knowledge-cell-stack"><span class="status-tag ' + status.tone + '">' + status.label + '</span><small>' + escapeHtml(status.note) + '</small></div></td>',
-      showValidity ? '<td>' + validityCellHtml(item) + '</td>' : '',
+      showDate ? '<td>' + dateCellHtml(item, showCategory) + '</td>' : '',
       '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(status.key === "archived" ? item.archivedAt || "-" : item.updatedAt || "-") + '</strong><span>' + escapeHtml(status.key === "archived" ? item.archivedBy || currentUserName : currentUserName) + '</span></div></td>',
       '<td>' + actions + '</td>',
       '</tr>'
@@ -223,6 +229,12 @@
   }
 
   function catalogMatches(item) {
+    if (activeSection === "cases") {
+      const from = document.getElementById("contractDateFrom").value;
+      const to = document.getElementById("contractDateTo").value;
+      if ((from || to) && (item.parseStatus === "processing" || !item.contractDate ||
+          (from && item.contractDate < from) || (to && item.contractDate > to))) return false;
+    }
     const query = window.BiddingQuery.value("catalogSearch").trim().toLowerCase();
     const type = document.getElementById("catalogTypeFilter").value;
     const searchable = [item.name, item.id, item.type, item.summary, item.description, (item.tags || []).join(" ")].join(" ").toLowerCase();
@@ -234,8 +246,8 @@
   function renderCatalogRecords() {
     syncRecordSummary(catalogCollections[activeSection] || []);
     const filtered = prioritizeValidityWarnings((catalogCollections[activeSection] || []).filter(catalogMatches));
-    const showValidity = true;
-    document.getElementById("catalogTableBody").innerHTML = filtered.map(function (item) { return commonRow(item, false, showValidity); }).join("");
+    const showDate = ["company", "certificates", "cases"].includes(activeSection);
+    document.getElementById("catalogTableBody").innerHTML = filtered.map(function (item) { return commonRow(item, false, showDate); }).join("");
     document.getElementById("catalogTableWrap").classList.toggle("hidden", filtered.length === 0);
     renderEmptyState("catalogEmptyState", filtered.length);
     const label = document.body.getAttribute("data-category-label") || "知识资料";
@@ -280,6 +292,8 @@
     const active = records.filter(function (item) { return item.lifecycleState !== "archived"; });
     const archived = records.filter(function (item) { return item.lifecycleState === "archived"; });
     const warnings = active.filter(function (item) { return personValiditySummary(item).warning; });
+    const warningNote = document.getElementById("peopleMetricWarnings")?.parentElement.querySelector("small");
+    if (warningNote) warningNote.textContent = warnings.length ? "按人员统计过期、临期或日期待补充的证书" : "当前暂无证书有效期预警";
     const linked = active.filter(function (item) {
       const profile = profileMap[item.id] || {};
       return [profile.certificates, profile.experiences, profile.materials].some(function (list) { return (list || []).some(function (record) { return record.lifecycleState !== "archived" && !record.deleted; }); });
@@ -386,11 +400,58 @@
     });
   }
 
+  function clearCatalogFilters() {
+    document.getElementById("catalogSearch").value = "";
+    document.getElementById("catalogTypeFilter").value = "all";
+    if (activeSection === "cases") {
+      document.getElementById("contractDateRange").value = "all";
+      document.getElementById("contractDateFrom").value = "";
+      document.getElementById("contractDateTo").value = "";
+    }
+  }
+
+  function contractStartDate(end, years) {
+    const [year, month, day] = end.split("-").map(Number);
+    const startYear = year - years;
+    // 闰日倒推至平年取 2 月末，避免自动进位到 3 月。
+    const lastDay = new Date(Date.UTC(startYear, month, 0)).getUTCDate();
+    return new Date(Date.UTC(startYear, month - 1, Math.min(day, lastDay))).toISOString().slice(0, 10);
+  }
+
+  function bindContractDates() {
+    const range = document.getElementById("contractDateRange");
+    const from = document.getElementById("contractDateFrom");
+    const to = document.getElementById("contractDateTo");
+    function updateDates(event) {
+      const changed = event.target;
+      const now = new Date();
+      const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+      if (changed === range && range.value === "all") {
+        from.value = to.value = "";
+      } else if (range.value === "since" && changed !== to) {
+        to.value = today;
+      } else if (["3", "5"].includes(range.value) && changed !== from) {
+        if (changed === range && !to.value) to.value = today;
+        from.value = to.value ? contractStartDate(to.value, Number(range.value)) : "";
+        if (!to.value) range.value = "all";
+      } else if (changed !== range) {
+        range.value = from.value || to.value ? "custom" : "all";
+      }
+      if (from.value && to.value && from.value > to.value) {
+        (changed === to ? to : from).value = "";
+        window.showTransientToast("合同签订结束日期不能早于开始日期，请重新选择", "warning");
+      }
+      window.BiddingQuery.apply("catalogSearch");
+      renderCatalogRecords();
+    }
+    [range, from, to].forEach(function (input) { input.addEventListener("change", updateDates); });
+  }
+
   function initCatalogPage() {
     window.BiddingQuery.bind("catalogSearch", ["catalogTypeFilter"], renderCatalogRecords, "resetCatalogFilters");
+    if (activeSection === "cases") bindContractDates();
     document.getElementById("resetCatalogFilters").addEventListener("click", function () {
-      document.getElementById("catalogSearch").value = "";
-      document.getElementById("catalogTypeFilter").value = "all";
+      clearCatalogFilters();
       setActiveTab("instore");
       window.showToast("筛选条件已重置", "success");
     });
@@ -442,8 +503,7 @@
               return;
             }
           }
-          document.getElementById("catalogSearch").value = "";
-          document.getElementById("catalogTypeFilter").value = "all";
+          clearCatalogFilters();
         }
         setActiveTab("processing");
         return;

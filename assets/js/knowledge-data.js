@@ -769,7 +769,7 @@
 
   const caseRecords = [
     catalogRecord("cases", "业绩案例", {
-      id: "KB-CASE-021", name: "港口集装箱业务平台运维项目", type: "信息系统运维",
+      id: "KB-CASE-021", name: "港口集装箱业务平台运维项目", type: "信息系统运维", contractDate: "2023-12-08",
       summary: "覆盖集装箱业务平台、接口与基础设施运维", scope: "港航物流、平台运维项目",
       statusKey: "verified", validityLabel: "证据完整", validityTone: "green", dateRange: "履约期 2023-2025",
       references: 3, updatedAt: "2026-07-08", version: "V2.0", owner: "解决方案中心",
@@ -778,7 +778,7 @@
       description: "包含合同关键页、验收证明和项目说明，可用于同类信息系统运维业绩评分。"
     }),
     catalogRecord("cases", "业绩案例", {
-      id: "KB-CASE-033", name: "智慧园区数字化运营平台项目", type: "数字化运营",
+      id: "KB-CASE-033", name: "智慧园区数字化运营平台项目", type: "数字化运营", contractDate: "2024-03-22",
       summary: "园区运营、物联感知与综合管理平台建设", scope: "智慧园区、数字化运营项目",
       statusKey: "verified", validityLabel: "证据完整", validityTone: "green", dateRange: "履约期 2024-2025",
       references: 2, updatedAt: "2026-06-24", version: "V1.6", owner: "解决方案中心",
@@ -814,7 +814,7 @@
       description: "受客户保密约束，仅允许引用行业、建设内容和项目成果。"
     }),
     catalogRecord("cases", "业绩案例", {
-      id: "KB-CASE-074", name: "关键信息系统安全运维服务项目", type: "安全服务",
+      id: "KB-CASE-074", name: "关键信息系统安全运维服务项目", type: "安全服务", contractDate: "2025-05-09",
       summary: "安全监测、漏洞处置与应急响应服务", scope: "安全运维、等级保护相关项目",
       statusKey: "incomplete", validityLabel: "客户证明待核验", validityTone: "orange", dateRange: "计划补充 2026-07-29",
       maintenance: "待完善", maintenanceTone: "orange", updatedAt: "2026-07-10", owner: "质量与安全部",
@@ -1186,13 +1186,23 @@
   const manualFilledRecordIds = ["KB-CHART-002", "KB-CERT-008", "KB-CASE-067", "KB-SOL-137"];
   const companyValidityConfig = {
     "KB-COMP-001": { mode: "longterm", startDate: "2023-06-18" },
-    "KB-COMP-004": { mode: "fixed", dueDate: "2026-10-01" },
-    "KB-COMP-007": { mode: "longterm" },
-    "KB-COMP-010": { mode: "fixed", dueDate: "2026-12-31" },
     "KB-COMP-012": { mode: "fixed", dueDate: "2026-07-31" },
     "KB-COMP-014": { mode: "fixed", dueDate: "2026-09-30" },
     "KB-COMP-015": { mode: "fixed", dueDate: "2026-07-31" }
   };
+
+  // 资料的更新日、报告年度、合同签订时间和履约期间均不能用来判定有效期。
+  function supportsValidity(item) {
+    if (item.category === "people-record") return item.recordType === "certificate";
+    if (item.category === "company") return /^(主体资格|信用税务)$|资质|证照|证明|许可证|营业执照|信用报告/.test(item.type || "");
+    return item.category === "certificates";
+  }
+
+  function clearValidity(record) {
+    ["validityMode", "validityStartDate", "validityDueDate", "startDate", "endDate", "validity", "validityLabel", "validityTone"].forEach(function (key) {
+      delete record[key];
+    });
+  }
 
   function dateFromText(value) {
     const matched = String(value || "").match(/20\d{2}-\d{2}-\d{2}/);
@@ -1225,14 +1235,12 @@
       record.validityMode = record.endDate || dateFromText(record.dateRange) ? "fixed" : "longterm";
       record.validityStartDate = record.startDate || "";
       record.validityDueDate = record.endDate || dateFromText(record.dateRange);
-    } else if (companyValidity) {
+    } else if (supportsValidity(record) && companyValidity) {
       record.validityMode = companyValidity.mode;
       record.validityStartDate = companyValidity.startDate || "";
       record.validityDueDate = companyValidity.dueDate || "";
     } else {
-      record.validityMode = "longterm";
-      record.validityStartDate = "";
-      record.validityDueDate = "";
+      clearValidity(record);
     }
     if (record.lifecycleState === "archived") {
       record.archivedAt = "2026-07-15";
@@ -1282,6 +1290,8 @@
     certificates: certificates
   });
   const knowledge = window.KnowledgePrototypeData;
+  knowledge.supportsValidity = supportsValidity;
+  knowledge.clearValidity = clearValidity;
   const session = window.BiddingDemoSession;
   const collections = {
     company: "companyRecords", certificates: "certificates", cases: "caseRecords",
@@ -1418,6 +1428,8 @@
       const fields = record.parseTask.fields;
       if (fields.category) knowledge.moveAsset(record, fields.category);
       Object.assign(record, fields, { parseStatus: "stored" });
+      if (!supportsValidity(record)) clearValidity(record);
+      else if (!record.validityMode) record.validityMode = "fixed";
       delete record.parseTask;
     });
     document.dispatchEvent(new CustomEvent("knowledge-record-changed", { detail: { action: "parsed", records: finished } }));

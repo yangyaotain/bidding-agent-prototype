@@ -34,7 +34,7 @@
       search: "搜索证照名称、类型、摘要或标签", empty: "没有找到符合条件的企业资质证照", pages: 1
     },
     cases: {
-      title: "业绩案例", description: "上传合同、验收证明和项目说明，AI 自动识别项目、客户、行业、服务期间及证明材料。",
+      title: "业绩案例", description: "按合同签订时间查找业绩。选择近 3 年或近 5 年时，从所填的投标截止日倒推，未填写时按今天计算。",
       count: 6, inStore: 5, stored: 3, processing: 2, archived: 1,
       types: ["信息系统运维", "数字化运营", "系统集成", "云平台运维", "软件开发", "安全服务"],
       search: "搜索案例名称、类型、摘要或标签", empty: "没有找到符合条件的业绩案例", pages: 1
@@ -114,8 +114,19 @@
     config.pages = Math.max(1, Math.ceil(config.count / 10));
     const tabs = [["instore", "在库资料", config.inStore], ["stored", "已入库", config.stored], ["processing", "解析中", config.processing], ["archived", "已归档", config.archived]];
     if (config.hasValidity) tabs.splice(3, 0, ["validity-alert", "有效期预警", config.validityAlerts, config.validityTone || "orange"]);
-    const headings = ["资料名称", "类型与标签", "AI 解析摘要", "资料状态", "有效期", "最近更新", "操作"];
-    const columns = ["auto", "12%", "15%", "10%", "12%", "10%", "232px"];
+    const cases = section === "cases";
+    const dateHeading = cases ? "合同签订时间" : config.hasValidity ? "有效期" : "";
+    const headings = ["资料名称", "类型与标签", "AI 解析摘要", "资料状态", dateHeading, "最近更新", "操作"].filter(Boolean);
+    const columns = dateHeading ? ["auto", "12%", "15%", "10%", cases ? "112px" : "12%", "10%", "232px"]
+      : ["auto", "14%", "21%", "12%", "11%", "232px"];
+    const dateFilter = cases ? [
+      '<div class="knowledge-contract-range" role="group" aria-label="合同签订时间"><span>合同签订时间</span>',
+      '<select class="knowledge-select" id="contractDateRange" aria-label="合同签订时间范围">',
+      '<option value="all">全部时间</option><option value="since">指定日期至今</option>',
+      '<option value="3">投标截止日前 3 年</option><option value="5">投标截止日前 5 年</option><option value="custom">自定义区间</option></select>',
+      '<input class="knowledge-select" type="date" id="contractDateFrom" aria-label="合同签订开始日期"/>',
+      '<span>至</span><input class="knowledge-select" type="date" id="contractDateTo" aria-label="合同签订结束日期" title="结束日期，近 3 年或近 5 年按投标截止日倒推"/></div>'
+    ].join("") : "";
     root.innerHTML = [
       '<div class="page-breadcrumb"><span>投标助手</span><span>/</span><a href="knowledge.html">知识库</a><span>/</span><strong>' + config.title + '</strong></div>',
       '<header class="knowledge-module-heading"><div><h1>' + config.title + '</h1><p>' + config.description + '</p></div><div class="knowledge-heading-actions">',
@@ -125,9 +136,9 @@
       '<section class="knowledge-shell card"><aside class="knowledge-sidebar" id="knowledgeSidebar"></aside><div class="knowledge-main">',
       '<div class="knowledge-tabs" role="tablist" aria-label="' + config.title + '资料状态筛选">' + tabs.map(tabHtml).join("") + '</div>',
       '<div class="knowledge-toolbar"><label class="knowledge-search"><span class="visually-hidden">搜索' + config.title + '</span>' + icons.search + '<input id="catalogSearch" type="search" placeholder="' + config.search + '" autocomplete="off"/></label>',
-      '<div class="knowledge-filter-group"><select class="knowledge-select" id="catalogTypeFilter" aria-label="按类型筛选">' + typeOptions(config) + '</select><button class="ghost-btn compact-btn" id="resetCatalogFilters" type="button"><span class="btn-icon">' + icons.reset + '</span><span>重置</span></button></div></div>',
+      '<div class="knowledge-filter-group">' + dateFilter + '<select class="knowledge-select" id="catalogTypeFilter" aria-label="按类型筛选">' + typeOptions(config) + '</select><button class="ghost-btn compact-btn" id="resetCatalogFilters" type="button"><span class="btn-icon">' + icons.reset + '</span><span>重置</span></button></div></div>',
       '<div class="knowledge-table-wrap" id="catalogTableWrap"><table class="knowledge-table" aria-label="' + config.title + '列表"><colgroup>' + columns.map(function (width) { return '<col style="width:' + width + '"/>'; }).join("") + '</colgroup><thead><tr>' + headings.map(function (label) { return '<th>' + label + '</th>'; }).join("") + '</tr></thead><tbody id="catalogTableBody"></tbody></table></div>',
-      '<div class="knowledge-empty hidden" id="catalogEmptyState">' + icons.search + '<strong>' + config.empty + '</strong><span>可以调整关键词、类型或资料状态。</span></div>',
+      '<div class="knowledge-empty hidden" id="catalogEmptyState">' + icons.search + '<strong>' + config.empty + '</strong><span>可以调整关键词、' + (cases ? '合同签订时间、' : '') + '类型或资料状态。</span></div>',
       '<footer class="knowledge-panel-footer"><span id="catalogResultCount">' + config.title + '共 ' + config.count + ' 项</span><div class="knowledge-pagination" aria-label="分页">' + pageButtons(config.pages) + '</div></footer>',
       '</div></section>'
     ].join("");

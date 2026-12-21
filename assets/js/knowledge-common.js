@@ -57,7 +57,9 @@
   }
 
   function validityInfo(item) {
-    if (!item) return { applicable: false, warning: false, key: "none", label: "-", tone: "gray", dateText: "" };
+    if (!item || item.parseStatus === "processing" || !data.supportsValidity(item)) {
+      return { applicable: false, warning: false, key: "none", label: "-", tone: "gray", dateText: "" };
+    }
     let inferredMode = item.validityMode;
     if (inferredMode !== "fixed" && inferredMode !== "longterm") inferredMode = item.validityDueDate || item.endDate ? "fixed" : "longterm";
     if (inferredMode === "longterm") {
@@ -256,7 +258,7 @@
   function guessType(category, fileName) {
     const name = (fileName || "").toLowerCase();
     const rules = {
-      company: [[/营业执照|法人|登记|主体/, "主体资格"], [/银行|开户|账户/, "银行账户"], [/企业介绍|简介|概况/, "企业介绍"], [/财务|审计|报表|销售/, "财务资料"], [/信用|税务|纳税|社保/, "信用税务"]],
+      company: [[/营业执照|法人|登记|主体/, "主体资格"], [/银行|开户|账户/, "银行账户"], [/企业介绍|简介|概况/, "企业介绍"], [/财务|审计|报表|销售/, "财务资料"], [/信用|税务|税收|纳税|社保|社会保障/, "信用税务"]],
       certificates: [[/体系|认证|iso/, "体系认证"], [/行业|许可|资质/, "行业资质"], [/高新|创新|企业认定/, "企业认定"]],
       cases: [[/园区|运营/, "数字化运营"], [/集成|指挥/, "系统集成"], [/云/, "云平台运维"], [/开发|软件/, "软件开发"], [/安全/, "安全服务"]],
       solutions: [[/漏洞|整改/, "安全整改"], [/容灾|备份/, "容灾备份"], [/迁移/, "数据迁移"], [/安全保障/, "安全保障"], [/应急|故障/, "应急响应"], [/产品/, "产品方案"], [/技术|方案/, "技术方案"]],
@@ -302,21 +304,21 @@
     root.innerHTML = (typeOptionsByCategory[category] || []).map(function (type) { return '<option value="' + type + '"></option>'; }).join("");
   }
 
-  function categorySupportsValidity(category) {
-    return Object.prototype.hasOwnProperty.call(categoryLabels, category);
+  function formSupportsValidity() {
+    return data.supportsValidity({
+      category: document.getElementById("assetCategory").value,
+      type: document.getElementById("assetType").value.trim()
+    });
   }
 
-  function syncAssetValidityFields(category, values) {
+  function syncAssetDateFields(category, item) {
+    document.getElementById("assetContractField").classList.toggle("hidden", category !== "cases");
+    const contract = document.getElementById("assetContractDate");
+    contract.value = category === "cases" && item ? item.contractDate || "" : "";
+    contract.max = formatDate(new Date());
     const root = document.getElementById("assetValidityFields");
-    const supported = categorySupportsValidity(category);
-    root.classList.toggle("hidden", !supported);
-    if (!supported) {
-      document.getElementById("assetValidityMode").value = "longterm";
-      document.getElementById("assetValidityStart").value = "";
-      document.getElementById("assetValidityDue").value = "";
-      return;
-    }
-    const value = values || { mode: category === "certificates" ? "fixed" : "longterm" };
+    root.classList.toggle("hidden", !formSupportsValidity());
+    const value = item && data.supportsValidity(item) ? assetValidityValues(item) : { mode: "fixed" };
     document.getElementById("assetValidityMode").value = value.mode === "fixed" ? "fixed" : "longterm";
     document.getElementById("assetValidityStart").value = value.startDate || "";
     document.getElementById("assetValidityDue").value = value.dueDate || "";
@@ -363,6 +365,7 @@
       '<div class="knowledge-form-field full"><label for="assetName">资料名称 <em>*</em></label><input class="knowledge-control" id="assetName" type="text" placeholder="请输入清晰、可识别的资料名称"/></div>',
       '<div class="knowledge-form-field"><label for="assetCategory">知识分类 <em>*</em></label><select class="knowledge-control" id="assetCategory">' + categoryOptions("company") + '</select></div>',
       '<div class="knowledge-form-field"><label for="assetType">资料类型 <em>*</em></label><input class="knowledge-control" id="assetType" list="assetTypeSuggestions" type="text" placeholder="由 AI 自动识别，可修改"/></div>',
+      '<div class="knowledge-form-field hidden" id="assetContractField"><label for="assetContractDate">合同签订时间</label><input class="knowledge-control" id="assetContractDate" type="date"/></div>',
       '<div class="knowledge-form-field full"><label for="assetTags">资料标签</label><input class="knowledge-control" id="assetTags" type="text" placeholder="AI 自动生成，可使用逗号分隔修改"/></div>',
       '<div class="knowledge-form-field full"><label for="assetSummary">AI 摘要 <em>*</em></label><input class="knowledge-control" id="assetSummary" type="text" maxlength="100" placeholder="由 AI 自动提取资料核心内容"/></div>',
       '<div class="knowledge-form-field full"><label for="assetDescription">资料说明</label><textarea class="knowledge-control knowledge-textarea" id="assetDescription" placeholder="AI 自动生成资料用途说明，可按需修改"></textarea></div>',
@@ -459,7 +462,7 @@
     const processing = item.parseStatus === "processing";
     const isPersonRecord = item.category === "people-record";
     const validityValues = assetValidityValues(item);
-    const validity = processing || isPersonRecord && item.recordType !== "certificate" ? { applicable: false, tone: "gray", label: "-", dateText: "" } : validityInfo({ validityMode: validityValues.mode, validityStartDate: validityValues.startDate, validityDueDate: validityValues.dueDate });
+    const validity = validityInfo(item);
     const businessFields = processing ? [] : isPersonRecord ? personRecordDetailFields(item) : item.category === "certificates" ? [["证书编号", item.number], ["发证机构", item.issuer]].filter(function (field) { return field[1]; }) : item.category === "history" && item.sourceProjectId ? [["来源项目编号", item.sourceProjectId], ["正式交付版本", item.version]].filter(function (field) { return field[1]; }) : [];
     setText("detailCategory", detailCategoryLabel(item));
     setText("detailTitle", item.name);
@@ -508,7 +511,8 @@
     actionButton.className = (archived ? "danger-btn" : "primary-btn") + (locked || processing && !archived ? " hidden" : "");
     document.getElementById("detailActionIcon").innerHTML = archived ? icons.trash : icons.edit;
     document.getElementById("detailActionText").textContent = archived ? "删除资料" : "编辑资料";
-    setText("detailBusinessTitle", isPersonRecord ? { certificate: "证书信息", experience: "项目经历信息", material: "证明材料信息" }[item.recordType] : item.category === "history" ? "归档来源" : "证书信息");
+    if (item.category === "cases" && !processing) businessFields.push(["合同签订时间", item.contractDate || "待补充"]);
+    setText("detailBusinessTitle", isPersonRecord ? { certificate: "证书信息", experience: "项目经历信息", material: "证明材料信息" }[item.recordType] : item.category === "history" ? "归档来源" : item.category === "cases" ? "合同信息" : "证书信息");
     document.getElementById("detailBusinessFields").innerHTML = businessFields.map(function (field) { return '<div' + (field[0] === "主要工作" ? ' class="knowledge-detail-full"' : '') + '><span>' + escapeHtml(field[0]) + '</span><strong>' + escapeHtml(field[1] || "未填写") + '</strong></div>'; }).join("");
     document.getElementById("detailBusinessSection").classList.toggle("hidden", !businessFields.length);
     const tags = processing ? [] : item.tags || [];
@@ -648,7 +652,7 @@
     if (/证书|资质|认证|许可|高新技术|ISO\s*\d/i.test(name)) return "certificates";
     if (/承诺|廉洁|保密|商务|合规/.test(name)) return "business";
     if (/方案|技术|产品|应急|容灾|迁移|运维/.test(name)) return "solutions";
-    if (/营业执照|企业|公司|简介|银行|开户|信用|税务|纳税|社保|财务|审计|销售/.test(name)) return "company";
+    if (/营业执照|企业|公司|简介|银行|开户|信用|税务|税收|纳税|社保|社会保障|财务|审计|销售/.test(name)) return "company";
     return "pending";
   }
 
@@ -662,7 +666,6 @@
       summary: category === "pending" ? name + "，请核对资料分类及用途" : name + " · " + defaultSummary(category, type),
       tags: [type, fileFormatLabel(fileName)], description: ""
     };
-    if (category === "certificates" || /营业执照|信用|税务|纳税|社保|财务|审计/.test(name)) fields.validityMode = "fixed";
     return { dueAt: dueAt, fields: fields };
   }
 
@@ -722,7 +725,7 @@
     document.getElementById("assetTags").value = (item.tags || []).join("、");
     document.getElementById("assetSummary").value = item.summary || "";
     document.getElementById("assetDescription").value = item.description || "";
-    syncAssetValidityFields(category, assetValidityValues(item));
+    syncAssetDateFields(category, item);
     renderTypeSuggestions(category);
   }
 
@@ -744,11 +747,11 @@
     document.getElementById("assetBatchStatus").classList.toggle("hidden", !isCreate);
     if (mode === "edit" && item) {
       title.textContent = "编辑知识资料";
-      subtitle.textContent = "可修改资料信息和有效期。替换来源文件后，保存时将提交后台解析。";
+      subtitle.textContent = "可修改资料信息。替换来源文件后，保存时将提交后台解析。";
       document.getElementById("assetEditFields").classList.remove("hidden");
       fillAssetForm(item);
       document.getElementById("assetFileLabel").textContent = item.file || "当前来源文件";
-      document.getElementById("assetFileHint").textContent = "可保留当前文件，替换时请核对资料信息及有效期";
+      document.getElementById("assetFileHint").textContent = "可保留当前文件，替换时请核对资料信息";
       setAssetButton("保存修改", icons.save, false);
     } else {
       title.textContent = "上传知识资料";
@@ -776,10 +779,13 @@
       : "人员及关联资料将转为只读，停止参与新项目匹配和有效期预警。各项资料原有状态保留。";
     else if (child) description = restore
       ? "资料将回到该人员的原资料分类，按当前条件重新判断可用性。其他资料保持不变。"
-      : "资料将移入该人员的已归档资料，停止参与新的匹配和有效期预警。人员主档及其他资料保持不变。";
+      : "资料将移入该人员的已归档资料，停止参与新的匹配" + (data.supportsValidity(item) ? "和有效期预警" : "") + "。人员主档及其他资料保持不变。";
     else if (item.parseStatus === "processing") description = restore
       ? "资料将回到解析中列表，继续解析。完成解析后再参与知识匹配。"
       : "资料将移入已归档列表并暂停解析。取消归档后继续解析。";
+    else if (!data.supportsValidity(item)) description = restore
+      ? "资料将回到在库列表，重新参与知识匹配。历史引用保留。"
+      : "资料将移入已归档列表，停止参与新的知识匹配。历史引用保留。";
     document.getElementById("knowledgeArchiveModal").setAttribute("aria-label", action);
     setText("archiveModalTitle", action);
     setText("archiveModalSubtitle", type + " · " + item.id);
@@ -913,8 +919,11 @@
       const type = guessType(this.value, document.getElementById("assetName").value);
       document.getElementById("assetType").value = type;
       document.getElementById("assetSummary").value = defaultSummary(this.value, type);
-      syncAssetValidityFields(this.value);
+      syncAssetDateFields(this.value, currentItem?.category === this.value ? currentItem : null);
       renderTypeSuggestions(this.value);
+    });
+    document.getElementById("assetType").addEventListener("input", function () {
+      document.getElementById("assetValidityFields").classList.toggle("hidden", !formSupportsValidity());
     });
     document.getElementById("assetValidityMode").addEventListener("change", syncAssetValidityMode);
     document.getElementById("assetBatchFileList").addEventListener("click", function (event) {
@@ -936,12 +945,19 @@
       const missing = required.find(function (id) { return !document.getElementById(id).value.trim(); });
       if (missing) { window.showToast("请核对资料名称、类型和 AI 摘要", "warning", "#" + missing); document.getElementById(missing).focus(); return; }
       const validityMode = document.getElementById("assetValidityMode").value;
-      const needsValidity = categorySupportsValidity(document.getElementById("assetCategory").value);
+      const needsValidity = formSupportsValidity();
+      const category = document.getElementById("assetCategory").value;
+      const contract = document.getElementById("assetContractDate");
+      if (category === "cases" && !contract.validity.valid) {
+        window.showToast(contract.validity.rangeOverflow ? "合同签订时间不能晚于今天" : "请填写完整的合同签订时间", "warning", "#assetContractDate");
+        contract.focus();
+        return;
+      }
       const startDate = document.getElementById("assetValidityStart").value;
       const dueDate = document.getElementById("assetValidityDue").value;
       if (needsValidity && !startDate) { window.showToast("请补充生效日期", "warning", "#assetValidityStart"); document.getElementById("assetValidityStart").focus(); return; }
       if (needsValidity && validityMode === "fixed" && startDate && dueDate && startDate > dueDate) { window.showToast("到期日期不能早于生效日期", "warning", "#assetValidityDue"); document.getElementById("assetValidityDue").focus(); return; }
-      if (validityMode === "fixed" && !document.getElementById("assetValidityDue").value) {
+      if (needsValidity && validityMode === "fixed" && !dueDate) {
         window.showToast("请补充到期日期", "warning", "#assetValidityDue");
         document.getElementById("assetValidityDue").focus();
         return;
@@ -953,18 +969,22 @@
       }
       const replacementFile = document.getElementById("assetFile").files[0];
       const prior = replacementFile && currentItem.uploadedAt && assetParseTask(currentItem.file, currentItem.category, 0).fields;
-      data.moveAsset(currentItem, document.getElementById("assetCategory").value);
+      data.moveAsset(currentItem, category);
       currentItem.name = document.getElementById("assetName").value.trim();
       currentItem.categoryLabel = categoryLabels[currentItem.category];
       currentItem.type = document.getElementById("assetType").value.trim();
       currentItem.tags = document.getElementById("assetTags").value.split(/[，,、]/).map(function (tag) { return tag.trim(); }).filter(Boolean);
       currentItem.summary = document.getElementById("assetSummary").value.trim();
       currentItem.description = document.getElementById("assetDescription").value.trim();
-      currentItem.validityMode = document.getElementById("assetValidityMode").value;
-      currentItem.validityStartDate = document.getElementById("assetValidityStart").value;
-      currentItem.validityDueDate = validityMode === "fixed" ? dueDate : "";
-      currentItem.startDate = currentItem.validityStartDate;
-      currentItem.endDate = currentItem.validityDueDate;
+      if (needsValidity) {
+        currentItem.validityMode = validityMode;
+        currentItem.validityStartDate = startDate;
+        currentItem.validityDueDate = validityMode === "fixed" ? dueDate : "";
+        currentItem.startDate = startDate;
+        currentItem.endDate = currentItem.validityDueDate;
+      } else data.clearValidity(currentItem);
+      if (category === "cases" && contract.value) currentItem.contractDate = contract.value;
+      else delete currentItem.contractDate;
       if (replacementFile) {
         currentItem.file = replacementFile.name;
         currentItem.sourceFile = replacementFile;
