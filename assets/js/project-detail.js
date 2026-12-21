@@ -193,8 +193,35 @@
       one("#fileParseStatusDescription").textContent = "变更文件尚未参与解析，重新解析后会更新项目信息和全部业务数据。";
       const tag = one("#fileParseStatusTag");
       if (tag) { tag.className = "status-tag orange"; tag.textContent = "待重新解析"; }
-      const completeNote = one("#fileParseCompleteNote");
-      if (completeNote) completeNote.classList.add("hidden");
+      showPendingParse();
+    }
+
+    function showPendingParse() {
+      const host = one("#fileParseFeed");
+      host.textContent = "文件已变更。重新解析后，这里将显示本次文件的处理过程。";
+    }
+
+    function createParseFeed() {
+      const rows = all("[data-project-file-row]");
+      const main = rows.find(row => row.dataset.main === "true") || rows[0];
+      const attachments = rows.filter(row => row !== main).map(fileNameFromRow);
+      const file = fileNameFromRow(main);
+      const methods = /\.pdf$/i.test(file) ? "识别 PDF 文字和表格，扫描页使用 OCR" : "读取正文、表格和段落层级";
+      return window.BiddingAiProcess.create(one("#fileParseFeed"), [
+        ["我先核对文件清单，检查主文件能否正常读取。", "读取《" + file + "》并校验文件格式"],
+        [attachments.length ? "我会将 " + attachments.length + " 份附件与主文件分开处理，保留各自的来源。" : "这次只有一份主文件。我会先按目录划分章节，再逐页定位原文。", "提取目录并拆分主文件页面"],
+        ["", methods],
+        ["为方便核对招标要求，我会给每段原文标注所在页码。", "建立主文件页码索引"],
+        [attachments.length ? "主文件共 34 页。我会同步核对附件中的补充要求。" : "主文件共 34 页。接下来核对采购人、预算和截止时间，未明确的信息留待补充。", "提取项目基本信息"],
+        ["", attachments.length ? "对照《" + attachments[0] + "》" + (attachments.length > 1 ? "等附件" : "") + "与主文件的要求" : "核对采购公告与投标人须知中的关键字段"],
+        ["资格条件决定能否参与投标。我会把它们和影响得分的条款分开整理。", "区分资格门槛与评分标准"],
+        ["", "归类商务、技术及文件格式要求"],
+        ["我会把每项要求关联到来源文件和对应条款，便于逐项复核。", "汇总投标事项并关联原文"]
+      ]);
+    }
+
+    function finishParseFeed(feed, at) {
+      feed.finish("已提取 8 项项目信息，整理 93 条采购要求。可在【解析结果】中核对原文。" + (at ? " · " + at : ""));
     }
 
     function startParseSimulation() {
@@ -203,7 +230,9 @@
       if (currentProject.status !== "parsing" || !statusCard) return;
       setReparseControls(true);
 
-      const duration = 15000;
+      const duration = 20000;
+      setProcessDetailsOpen(parseDetails, parseDetailsToggle, true);
+      const feed = createParseFeed();
       const projectId = currentProject.id || "BID-202601-001";
       const storageKey = "biddingParseStartedAt:" + projectId;
       let startedAt = Date.now();
@@ -214,6 +243,8 @@
       } catch (error) { /* storage unavailable */ }
 
       const stepNames = {
+        1: "文件上传与安全校验",
+        2: "文件预处理",
         3: "OCR 与页码索引",
         4: "项目信息识别",
         5: "招标要求结构化解析",
@@ -248,9 +279,12 @@
         if (parseItem) parseItem.textContent = "正在解析第 " + currentStep + " / 6 步";
       }
 
+      const stepDescriptions = all("[data-file-parse-step] > div span", statusCard).map(node => node.textContent);
       function updateStepRows(currentStep, pageCount, infoCount, requirementCount) {
         all("[data-file-parse-step]", statusCard).forEach(function (row) {
           const step = Number(row.getAttribute("data-file-parse-step"));
+          const description = one(":scope > div span", row);
+          if (step !== currentStep && description.textContent !== stepDescriptions[step - 1]) description.textContent = stepDescriptions[step - 1];
           const status = row.querySelector(".parse-step-status");
           row.classList.toggle("current", step === currentStep);
           if (!status) return;
@@ -283,8 +317,8 @@
           let tone = "gray";
           let text = "排队中";
           if (index === 0) {
-            tone = currentStep === 3 ? "blue" : "green";
-            text = currentStep === 3 ? "解析中" : "解析完成";
+            tone = currentStep <= 3 ? "blue" : "green";
+            text = currentStep <= 3 ? "解析中" : "解析完成";
           } else if (currentStep >= 6 || index <= completedAttachments) {
             tone = "green";
             text = "解析完成";
@@ -301,11 +335,11 @@
         const fileCount = all("[data-project-file-row]").length;
         const attachmentCount = Math.max(0, fileCount - 1);
         const progress = Math.min(99, Math.round(12 + ratio * 87));
-        const currentStep = ratio < .55 ? 3 : ratio < .70 ? 4 : ratio < .90 ? 5 : 6;
-        const pageRatio = Math.min(1, ratio / .55);
+        const currentStep = ratio < .08 ? 1 : ratio < .17 ? 2 : ratio < .55 ? 3 : ratio < .70 ? 4 : ratio < .90 ? 5 : 6;
+        const pageRatio = Math.max(0, Math.min(1, (ratio - .17) / .38));
         const infoRatio = Math.max(0, Math.min(1, (ratio - .55) / .15));
         const requirementRatio = Math.max(0, Math.min(1, (ratio - .70) / .20));
-        const pageCount = Math.min(34, Math.round(8 + pageRatio * 26));
+        const pageCount = Math.floor(pageRatio * 34);
         const infoCount = Math.min(8, Math.floor(infoRatio * 9));
         const requirementCount = Math.min(93, Math.floor(requirementRatio * 94));
         const remainingSeconds = Math.max(1, Math.ceil((duration * (1 - ratio)) / 1000));
@@ -319,26 +353,14 @@
         updateFileStatuses(ratio, currentStep);
 
         setMetric("projectFileCount", String(fileCount), attachmentCount ? "主文件 1、附件 " + attachmentCount + "，正在解析" : "主文件正在解析");
-        setMetric("projectParsedPageCount", pageCount + " / 34", pageCount < 34 ? "正在处理第 " + Math.min(34, pageCount + 1) + " 页" : "全部页面已建立来源定位");
+        setMetric("projectParsedPageCount", pageCount + " / 34", currentStep < 3 ? "等待文件预处理完成" : pageCount < 34 ? "正在处理第 " + Math.min(34, pageCount + 1) + " 页" : "全部页面已建立来源定位");
         setMetric("projectRequirementCount", currentStep < 4 ? "待生成" : infoCount + " 项 / " + requirementCount + " 条", "项目信息 " + infoCount + " 项、招标要求 " + requirementCount + " 条");
         setMetric("projectLatestParseTime", "剩余约 " + remainingSeconds + " 秒", "任务在后台持续执行");
 
-        setMetric("mainParseTaskDescription", pageCount < 34 ? "已完成 " + pageCount + " / 34 页" : "34 页全部处理完成");
-        setTag("mainParseTaskStatus", pageCount < 34 ? "blue" : "green", pageCount < 34 ? "进行中" : "已完成");
-        if (attachmentCount) {
-          setMetric("attachmentParseTaskDescription", currentStep < 4 ? attachmentCount + " 份附件排队中" : currentStep < 6 ? "正在同步识别 " + attachmentCount + " 份附件" : attachmentCount + " 份附件全部识别完成");
-          setTag("attachmentParseTaskStatus", currentStep < 4 ? "gray" : currentStep < 6 ? "blue" : "green", currentStep < 4 ? "排队中" : currentStep < 6 ? "进行中" : "已完成");
-        } else {
-          setMetric("attachmentParseTaskDescription", "未检测到独立附件");
-          setTag("attachmentParseTaskStatus", "gray", "不适用");
-        }
-        if (currentStep < 5) {
-          setMetric("resultParseTaskDescription", "等待文件结构解析完成");
-          setTag("resultParseTaskStatus", "gray", "等待中");
-        } else {
-          setMetric("resultParseTaskDescription", currentStep === 5 ? "正在汇总识别结果与来源定位" : "正在生成最终解析结果");
-          setTag("resultParseTaskStatus", "blue", "进行中");
-        }
+        const entry = [0, 0, 1, ratio < .36 ? 2 : 3, ratio < .63 ? 4 : 5, ratio < .79 ? 6 : 7, 8][currentStep];
+        const detail = currentStep === 3 ? "第 " + Math.min(34, pageCount + 1) + " / 34 页"
+          : currentStep === 4 ? infoCount + " / 8 项" : currentStep === 5 ? requirementCount + " / 93 条" : "";
+        feed.show(entry, detail);
       }
 
       function completeSimulation() {
@@ -362,25 +384,13 @@
         });
         all(".file-parse-status").forEach(function (status) { status.className = "status-tag green file-parse-status"; status.textContent = "解析完成"; });
         setMetric("projectFileCount", String(fileCount), attachmentCount ? "主文件 1、附件 " + attachmentCount + "，全部解析完成" : "主文件 1，解析完成");
-        setMetric("projectParsedPageCount", attachmentCount === 4 ? "74 页 / 3 表" : "34 / 34", attachmentCount === 4 ? "页面及工作表均已建立来源定位" : "所有页面均已建立来源定位");
+        const fullSet = !currentProject.workspaceProfile && attachmentCount === 4;
+        setMetric("projectParsedPageCount", fullSet ? "74 页 / 3 表" : "34 / 34", fullSet ? "页面及工作表均已建立来源定位" : "主文件已建立来源定位");
         setMetric("projectRequirementCount", "8 项 / 93 条", "项目信息 8 项、采购要求 93 条");
-        setMetric("projectLatestParseTime", pad(now.getMonth() + 1) + "-" + pad(now.getDate()) + " " + pad(now.getHours()) + ":" + pad(now.getMinutes()), "本次解析耗时约 15 秒");
-        setMetric("mainParseTaskDescription", "34 页全部处理完成");
-        setTag("mainParseTaskStatus", "green", "已完成");
-        setMetric("attachmentParseTaskDescription", attachmentCount ? attachmentCount + " 份附件全部识别完成" : "未检测到独立附件");
-        setTag("attachmentParseTaskStatus", attachmentCount ? "green" : "gray", attachmentCount ? "已完成" : "不适用");
-        setMetric("resultParseTaskDescription", "已生成 8 项项目信息和 93 条要求");
-        setTag("resultParseTaskStatus", "green", "已完成");
-        const completeNote = one("#fileParseCompleteNote");
-        if (completeNote) {
-          completeNote.classList.remove("hidden");
-          const noteValue = completeNote.querySelector("strong");
-          const noteHint = completeNote.querySelector("small");
-          if (noteValue) noteValue.textContent = completedAt;
-          if (noteHint) noteHint.textContent = "解析耗时约 15 秒 · AI 已完成资格研判和投标事项整理";
-        }
-        updateWorkspaceProgress(100, "生成解析结果", 6);
-        setProcessDetailsOpen(parseDetails, parseDetailsToggle, false);
+        setMetric("projectLatestParseTime", pad(now.getMonth() + 1) + "-" + pad(now.getDate()) + " " + pad(now.getHours()) + ":" + pad(now.getMinutes()), "本次解析耗时约 20 秒");
+        finishParseFeed(feed, completedAt);
+        if (feed.following) setProcessDetailsOpen(parseDetails, parseDetailsToggle, false);
+        all("[data-file-parse-step] > div span", statusCard).forEach((node, i) => { node.textContent = stepDescriptions[i]; });
 
         const completedProject = Object.assign({}, currentProject, {
           status: "ongoing",
@@ -392,7 +402,7 @@
           deadline: currentProject.deadline && currentProject.deadline !== "待解析" ? currentProject.deadline : "待补充",
           deadlineText: "解析完成，待确认生成投标文件",
           parseCompletedAt: now.toISOString(),
-          parseDurationText: "约 15 秒"
+          parseDurationText: "约 20 秒"
         });
         completedProject.filesChanged = false;
         completedProject.parseRevision = Number(currentProject.parseRevision || 0) + 1;
@@ -401,10 +411,13 @@
         try {
           window.BiddingDemoSession.sessionStorage.removeItem(storageKey);
         } catch (error) { /* storage unavailable */ }
-        toast("AI 已完成解析，正在进入解析结果");
+        window.projectPrototype.updateHeader(completedProject);
+        toast("AI 已完成解析，可查看解析结果");
         window.setTimeout(function () {
-          window.location.href = "project-analysis.html?id=" + encodeURIComponent(completedProject.id || "BID-202601-001");
-        }, 900);
+          if (feed.following && window.projectPrototype.currentProject === completedProject && !document.body.classList.contains("layer-open")) {
+            window.location.href = "project-analysis.html?id=" + encodeURIComponent(completedProject.id);
+          }
+        }, 2200);
       }
 
       let timer = 0;
@@ -422,7 +435,20 @@
       if (!finishing) timer = window.setInterval(tick, 250);
     }
 
-    if (window.projectPrototype.currentProject.status === "archived") {
+    const initial = window.projectPrototype.currentProject;
+    if (initial.status !== "parsing") {
+      if (initial.filesChanged) showPendingParse();
+      else {
+        const fileCount = all("[data-project-file-row]").length;
+        one("#fileParseStatusDescription").textContent = "已处理 " + fileCount + " 份文件并识别 93 条采购要求，解析结果可用于后续业务页面。";
+        if (initial.workspaceProfile || fileCount !== 5) {
+          one("#projectParsedPageCount").textContent = "34 / 34";
+          one("#projectParsedPageCount").nextElementSibling.textContent = "主文件已建立来源定位";
+        }
+        finishParseFeed(createParseFeed(), one("#projectLatestParseTime").textContent);
+      }
+    }
+    if (initial.status === "archived") {
       all(".file-preview-btn").forEach(button => button.onclick = () => openFilePreview(button.closest("[data-project-file-row]")));
       return;
     }
@@ -571,7 +597,7 @@
       if (row.querySelector(".result-process-btn")) return;
       const cell = document.createElement("td");
       cell.className = "result-process-cell";
-      cell.innerHTML = '<button class="text-btn compact-btn result-process-btn" type="button">' + processIcon + '<span>处理</span></button>';
+      cell.innerHTML = '<button class="text-btn compact-btn result-process-btn" type="button">' + processIcon + '<span>补充</span></button>';
       row.appendChild(cell);
     }
     const templateRows = all("tr", tableBody).map(function (row) { return row.cloneNode(true); });
@@ -755,16 +781,6 @@
       });
     }
 
-    function updateScoreForecastTasks(currentStep, matterCount, knowledgeCount, total) {
-      const processDone = currentStep > 1;
-      const knowledgeDone = currentStep > 2;
-      setScoreForecastMetric("scoreForecastProcessTaskText", processDone ? "处理记录和补充附件核验完成" : "正在核验最新处理记录和附件");
-      setScoreForecastTag("scoreForecastProcessTaskStatus", processDone ? "green" : "blue", processDone ? "已完成" : "进行中");
-      setScoreForecastMetric("scoreForecastKnowledgeTaskText", currentStep < 2 ? "等待处理记录核验完成" : knowledgeDone ? total + " 份材料已完成复核" : "已复核 " + knowledgeCount + " / " + total + " 份材料");
-      setScoreForecastTag("scoreForecastKnowledgeTaskStatus", currentStep < 2 ? "gray" : knowledgeDone ? "green" : "blue", currentStep < 2 ? "等待中" : knowledgeDone ? "已完成" : "进行中");
-      setScoreForecastMetric("scoreForecastResultTaskText", currentStep < 3 ? "等待知识匹配完成" : "正在基于 " + matterCount + " 条事项刷新评分与结论");
-      setScoreForecastTag("scoreForecastResultTaskStatus", currentStep < 3 ? "gray" : "blue", currentStep < 3 ? "等待中" : "进行中");
-    }
 
     function refreshScoreForecastResult(result, persist) {
       const current = window.projectPrototype.currentProject;
@@ -826,8 +842,14 @@
     }
 
     function startScoreForecastSimulation(restoredAt) {
-      const duration = 8000;
-      const total = materials.metrics().materials;
+      const duration = 12000;
+      const feed = window.BiddingAiProcess.create(one("#scoreForecastFeed"), [
+        ["我先复核已处理的投标事项，区分补充证明和需要人工确认的承诺。", "核验补充说明与附件"],
+        ["接下来逐条比对招标要求和证明材料。仅有相关资料，还需要核实内容是否覆盖要求。", "重新匹配知识库材料"],
+        ["我会分别核对商务、技术和报价评分因素，保留缺少证明的事项。", "重新计算各项预估分"],
+        ["最后汇总评分和材料缺口，更新综合投标建议。", "同步预估总分和准备情况"]
+      ]);
+      const total = restoredAt && forecastState.result ? forecastState.result.materials : materials.metrics().materials;
       const startedAt = forecastState.startedAt || Date.now();
       const refreshIcon = '<svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M18.2 9A7 7 0 0 0 6.1 6.6L4 9M5.8 15A7 7 0 0 0 17.9 17.4L20 15"/></svg>';
       const successIcon = '<svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/><circle cx="12" cy="12" r="9"/></svg>';
@@ -837,8 +859,9 @@
       window.BiddingDemoSession.saveModel(forecastStateKey, forecastState);
       scoreForecastCard.classList.remove("hidden", "completed");
       scoreForecastCard.classList.add("parsing");
+      one(".forecast-primary > span").textContent = "上次预估分";
       one("#scoreForecastStatusIcon").innerHTML = refreshIcon;
-      one("#scoreForecastCompleteNote").classList.add("hidden");
+      setProcessDetailsOpen(scoreForecastDetails, scoreForecastDetailsToggle, true);
       rerunScoreButton.disabled = true;
       rerunScoreButton.classList.add("is-processing");
       rerunScoreButton.querySelector("span:last-child").textContent = "预测进行中";
@@ -849,22 +872,22 @@
       function renderFrame(ratio) {
         const progress = Math.min(99, Math.max(1, Math.round(ratio * 100)));
         const currentStep = ratio < .2 ? 1 : ratio < .55 ? 2 : ratio < .82 ? 3 : 4;
-        const stepNames = { 1: "核验最新处理结果", 2: "重新匹配知识材料", 3: "重新计算预测得分", 4: "刷新综合投标结论" };
-        const matterCount = Math.min(93, Math.round(93 * Math.min(1, ratio / .78)));
-        const knowledgeRatio = Math.max(0, Math.min(1, (ratio - .18) / .5));
+        const stepNames = { 1: "核验最新补充内容", 2: "重新匹配知识材料", 3: "重新计算预测得分", 4: "刷新综合投标结论" };
+        const matterCount = Math.min(93, Math.round(93 * Math.min(1, ratio / .2)));
+        const knowledgeRatio = Math.max(0, Math.min(1, (ratio - .2) / .35));
         const knowledgeCount = Math.min(total, Math.round(total * knowledgeRatio));
-        const factorRatio = Math.max(0, Math.min(1, (ratio - .52) / .35));
+        const factorRatio = Math.max(0, Math.min(1, (ratio - .55) / .27));
         const factorCount = Math.min(7, Math.round(7 * factorRatio));
         const remainingSeconds = Math.max(1, Math.ceil((duration * (1 - ratio)) / 1000));
         one("#scoreForecastStatusTitle").textContent = "正在重新预测评分";
         one("#scoreForecastStatusDescription").textContent = "当前执行第 " + currentStep + " / 4 步：" + stepNames[currentStep] + "。预计约 " + remainingSeconds + " 秒后完成。";
         setScoreForecastTag("scoreForecastStatusTag", "blue", "预测中 " + progress + "%");
         setScoreForecastMetric("scoreForecastMatterProgress", matterCount + " / 93", matterCount < 93 ? "正在复核第 " + Math.min(93, matterCount + 1) + " 条事项" : "93 条事项状态已完成复核");
-        setScoreForecastMetric("scoreForecastKnowledgeProgress", knowledgeCount + " / " + total, knowledgeCount < total ? "正在重新匹配知识库和补充附件" : "响应材料已完成复核");
-        setScoreForecastMetric("scoreForecastFactorProgress", factorCount + " / 7", factorCount < 7 ? "正在计算商务、技术和报价影响" : "7 项评分因素已完成计算");
+        setScoreForecastMetric("scoreForecastKnowledgeProgress", knowledgeCount + " / " + total, currentStep < 2 ? "等待事项复核完成" : knowledgeCount < total ? "正在重新匹配知识库和补充附件" : "响应材料已完成复核");
+        setScoreForecastMetric("scoreForecastFactorProgress", factorCount + " / 7", currentStep < 3 ? "等待材料匹配完成" : factorCount < 7 ? "正在计算商务、技术和报价影响" : "7 项评分因素已完成计算");
         setScoreForecastMetric("scoreForecastTimeProgress", "剩余约 " + remainingSeconds + " 秒", "任务在当前页面持续执行");
         updateScoreForecastSteps(currentStep);
-        updateScoreForecastTasks(currentStep, matterCount, knowledgeCount, total);
+        feed.show(currentStep - 1, ["", matterCount + " / 93 条事项", knowledgeCount + " / " + total + " 份材料", factorCount + " / 7 项", "已复核 " + matterCount + " 条事项"][currentStep]);
       }
 
       function completeSimulation(completedAt) {
@@ -887,15 +910,10 @@
         setScoreForecastMetric("scoreForecastMatterProgress", "93 / 93", "93 条事项状态已完成复核");
         setScoreForecastMetric("scoreForecastKnowledgeProgress", count + " / " + count, "知识材料及补充附件已完成匹配");
         setScoreForecastMetric("scoreForecastFactorProgress", "7 / 7", "7 项评分因素已完成计算");
-        setScoreForecastMetric("scoreForecastTimeProgress", "约 8 秒", "本次预测已完成");
-        setScoreForecastMetric("scoreForecastProcessTaskText", "处理记录和补充附件核验完成");
-        setScoreForecastTag("scoreForecastProcessTaskStatus", "green", "已完成");
-        setScoreForecastMetric("scoreForecastKnowledgeTaskText", count + " 份响应材料已完成复核");
-        setScoreForecastTag("scoreForecastKnowledgeTaskStatus", "green", "已完成");
-        setScoreForecastMetric("scoreForecastResultTaskText", "总分、准备度和综合结论已完成刷新");
-        setScoreForecastTag("scoreForecastResultTaskStatus", "green", "已完成");
-        one("#scoreForecastCompletedAt").textContent = pad(now.getMonth() + 1) + "-" + pad(now.getDate()) + " " + pad(now.getHours()) + ":" + pad(now.getMinutes());
-        one("#scoreForecastCompleteNote").classList.remove("hidden");
+        setScoreForecastMetric("scoreForecastTimeProgress", "约 12 秒", "本次预测已完成");
+        const time = pad(now.getHours()) + ":" + pad(now.getMinutes());
+        feed.finish(time + " 已复核 " + count + " 份材料，预估总分 " + result.score + " 分。" +
+          (result.missing ? "仍有 " + result.missing + " 项待补充或核验。" : ""), result.missing ? "warning" : "success");
         forecastState.result = result;
         refreshScoreForecastResult(result, !completedAt);
         one(".forecast-primary > span").textContent = "投标预估分";
@@ -904,7 +922,7 @@
         rerunScoreButton.querySelector("span:last-child").textContent = "重新预测评分";
         confirmScoreForecast.disabled = false;
         confirmScoreForecast.querySelector("span:last-child").textContent = "确认重新预测";
-        setProcessDetailsOpen(scoreForecastDetails, scoreForecastDetailsToggle, false);
+        if (completedAt || feed.following) setProcessDetailsOpen(scoreForecastDetails, scoreForecastDetailsToggle, false);
         if (!completedAt) {
           forecastState.startedAt = 0;
           forecastState.completedAt = now.getTime();

@@ -120,6 +120,18 @@
     return '<span class="' + className + '" role="img" aria-label="' + format.label + '" title="' + format.label + '"><span class="file-format-mark">' + format.mark + "</span></span>";
   }
 
+  window.BiddingArchive = {
+    icon: function (archived) {
+      return archived
+        ? '<svg viewBox="0 0 24 24"><path d="M4 11v9h16v-9M8 7l4-4 4 4M12 3v12M4 11h4M16 11h4"/></svg>'
+        : '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M9 13h6"/></svg>';
+    },
+    label: function (archived) { return archived ? "取消归档" : "归档"; },
+    content: function (archived) {
+      return '<span class="btn-icon">' + this.icon(archived) + '</span><span>' + this.label(archived) + '</span>';
+    }
+  };
+
   window.BiddingFileIcons = {
     meta: fileFormatMeta,
     markup: fileIconMarkup
@@ -417,7 +429,7 @@
 
   function activeFeedbackContext(anchor) {
     const openLayer = document.querySelector('.prototype-modal.open, .side-drawer.open, .knowledge-modal.open, .knowledge-drawer.open, [role="dialog"].open');
-    if (openLayer) return openLayer.querySelector(".layer-body, .knowledge-layer-body") || openLayer;
+    if (openLayer) return openLayer.querySelector(".layer-body:not([hidden]), .knowledge-layer-body, .admin-layer-body") || openLayer;
     if (!anchor || !anchor.closest) return document.querySelector("main");
     return anchor.closest("form, .writing-ai-panel, .content-card, .panel-body, .workspace-content") || document.querySelector("main");
   }
@@ -442,7 +454,8 @@
       const field = explicitTarget.closest(".form-field, .checkbox-line, .upload-field, .knowledge-form-field, .knowledge-check-line") || explicitTarget;
       field.classList.add("is-feedback-error");
       field.setAttribute("aria-invalid", "true");
-      field.insertAdjacentElement("afterend", feedback);
+      if (field.matches(".form-field, .knowledge-form-field") && field.closest(".drawer-panel")) field.appendChild(feedback);
+      else field.insertAdjacentElement("afterend", feedback);
       return;
     }
 
@@ -567,6 +580,82 @@
       }
     });
   }
+
+  // 各模块保留自己的打开、关闭和提交逻辑，仅标记了宽度的弹层使用公共抽屉。
+  function resizeDrawer(layer, requested) {
+    const max = Math.floor(document.documentElement.clientWidth * 0.9);
+    const min = Math.min(Number(layer.dataset.drawerMin || 560), max);
+    const width = Math.max(min, Math.min(max, Math.round(requested)));
+    const handle = layer.querySelector(".drawer-resizer");
+    layer.style.width = width + "px";
+    handle.setAttribute("aria-valuemin", min);
+    handle.setAttribute("aria-valuemax", max);
+    handle.setAttribute("aria-valuenow", width);
+    handle.setAttribute("aria-valuetext", width + " 像素");
+    layer.dispatchEvent(new Event("drawerresize"));
+  }
+
+  function prepareDrawer(layer) {
+    if (!layer.dataset.drawer) return;
+    if (!layer.classList.contains("drawer-panel")) {
+      layer.classList.add("drawer-panel");
+      layer.setAttribute("role", "dialog");
+      layer.setAttribute("aria-modal", "true");
+      layer.querySelectorAll(".layer-close, .knowledge-layer-close, .admin-layer-close").forEach(function (button) {
+        if (!button.title) button.title = "关闭";
+      });
+      layer.addEventListener("pointerover", function (event) {
+        const node = event.target.closest("h3, h4, strong, .ledger-modal-project-copy > span");
+        if (!node || getComputedStyle(node).textOverflow !== "ellipsis") return;
+        const name = node.firstChild?.textContent?.trim();
+        if (name && node.scrollWidth > node.clientWidth) node.title = name;
+        else if (node.title !== name) node.removeAttribute("title");
+      });
+      const handle = document.createElement("div");
+      handle.className = "drawer-resizer";
+      handle.tabIndex = 0;
+      handle.setAttribute("role", "separator");
+      handle.setAttribute("aria-orientation", "vertical");
+      handle.setAttribute("aria-controls", layer.id);
+      handle.setAttribute("aria-label", "调整抽屉宽度");
+      handle.title = "拖动或使用左右方向键调整宽度";
+      layer.appendChild(handle);
+
+      let drag = null;
+      handle.addEventListener("pointerdown", function (event) {
+        if (event.button !== 0 || drag) return;
+        handle.setPointerCapture(event.pointerId);
+        drag = { id: event.pointerId, x: event.clientX, width: layer.offsetWidth };
+        layer.classList.add("drawer-resizing");
+      });
+      handle.addEventListener("pointermove", function (event) {
+        if (drag && drag.id === event.pointerId) resizeDrawer(layer, drag.width + drag.x - event.clientX);
+      });
+      handle.addEventListener("lostpointercapture", function (event) {
+        if (!drag || drag.id !== event.pointerId) return;
+        drag = null;
+        layer.classList.remove("drawer-resizing");
+      });
+      handle.addEventListener("keydown", function (event) {
+        const widths = { ArrowLeft: layer.offsetWidth + 24, ArrowRight: layer.offsetWidth - 24,
+          Home: 0, End: document.documentElement.clientWidth };
+        if (!Object.hasOwn(widths, event.key)) return;
+        event.preventDefault();
+        resizeDrawer(layer, widths[event.key]);
+      });
+    }
+    resizeDrawer(layer, Number(layer.dataset.drawer));
+    // 投标事项详情的两个页签自行管理滚动位置。
+    const body = layer.querySelector(".layer-body:not([role=tabpanel]), .knowledge-layer-body, .admin-layer-body");
+    if (body) body.scrollTop = 0;
+  }
+
+  window.BiddingDrawer = { prepare: prepareDrawer };
+  window.addEventListener("resize", function () {
+    document.querySelectorAll(".drawer-panel.open").forEach(function (layer) {
+      resizeDrawer(layer, layer.offsetWidth);
+    });
+  });
 
   function initToastActions() {
     document.addEventListener("click", function (event) {

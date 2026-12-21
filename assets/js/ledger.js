@@ -631,6 +631,7 @@
     const modal = document.getElementById(id);
     const backdrop = document.getElementById("prototypeBackdrop");
     if (!modal) return;
+    window.BiddingDrawer.prepare(modal);
     modal.classList.add("open");
     modal.setAttribute("aria-hidden", "false");
     if (backdrop) backdrop.classList.add("open");

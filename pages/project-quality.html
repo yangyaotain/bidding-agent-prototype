@@ -51,12 +51,12 @@
         <div class="manual-review-document-tabs" role="tablist" aria-label="人工审核文件">
           <button class="manual-review-document-tab active" type="button" role="tab" aria-selected="true" data-review-document="technical">
             <span class="bid-doc-type blue">T</span>
-            <span><strong>技术标</strong><small>技术标.docx · 73 页</small></span>
+            <span><strong>技术标</strong><small>技术标.docx · <bdi data-bid-pages="technical">—</bdi> 页</small></span>
             <i class="status-tag green">智能检查通过</i>
           </button>
           <button class="manual-review-document-tab" type="button" role="tab" aria-selected="false" data-review-document="business">
             <span class="bid-doc-type cyan">B</span>
-            <span><strong>商务标</strong><small>商务标.docx · 23 页</small></span>
+            <span><strong>商务标</strong><small>商务标.docx · <bdi data-bid-pages="business">—</bdi> 页</small></span>
             <i class="status-tag green">智能检查通过</i>
           </button>
           <div class="manual-review-lock-note">
@@ -75,7 +75,7 @@
               <div class="manual-review-pages" id="manualReviewPages" aria-label="技术标人工审核预览"></div>
             </div>
             <footer class="manual-review-statusbar">
-              <span id="manualReviewPageStatus">第 1 / 73 页</span>
+              <span id="manualReviewPageStatus">第 1 / — 页</span>
               <span>当前内容来自标书编制提交的锁定版本</span>
             </footer>
           </section>
@@ -96,7 +96,7 @@
   <section class="prototype-modal wide project-confirm-modal" id="approveManualReviewModal" aria-hidden="true" aria-label="确认人工质量审核通过">
     <header class="layer-head"><div><h3>确认质量审核通过</h3><p>确认技术标和商务标送审成果无问题后，当前版本将进入交付归档。</p></div><button class="layer-close" type="button" data-close-layer aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
     <div class="layer-body">
-      <div class="manual-review-approval-files project-confirm-summary project-confirm-files"><span>本次审核文件</span><strong>技术标.docx · 73 页</strong><strong>商务标.docx · 23 页</strong><small id="manualReviewApproveVersion">送审版本 V1.0.4</small></div>
+      <div class="manual-review-approval-files project-confirm-summary project-confirm-files"><span>本次审核文件</span><strong>技术标.docx · <bdi data-bid-pages="technical">—</bdi> 页</strong><strong>商务标.docx · <bdi data-bid-pages="business">—</bdi> 页</strong><small id="manualReviewApproveVersion">送审版本 V1.0.4</small></div>
       <div class="info-alert"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg><div><strong>审核通过后进入交付归档</strong><span>交付归档将使用当前人工审核通过版本，继续完成正式文件下载与归档确认。</span></div></div>
     </div>
     <footer class="layer-footer"><button class="ghost-btn" type="button" data-close-layer><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></span><span>取消</span></button><button class="primary-btn" id="confirmApproveManualReview" type="button"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/><circle cx="12" cy="12" r="9"/></svg></span><span>确认审核通过</span></button></footer>
@@ -110,5 +110,6 @@
   <script src="../assets/js/bid-versioning.js"></script>
   <script src="../assets/js/bid-document-flow-data.js"></script>
   <script src="../assets/js/project-quality-review.js"></script>
+  <script src="../assets/js/projects.js"></script>
 </body>
 </html>

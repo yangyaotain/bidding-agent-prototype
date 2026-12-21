@@ -157,12 +157,13 @@
     if (!version) return "标书版本不存在";
     const running = forkReason(project);
     if (running) return running;
-    if (version.archiveStatus === "archived" || version.isDeliveryVersion || version.review.status === "approved") return "审核通过及归档成果只读，请先在交付归档退回修改";
+    if (version.archiveStatus === "archived") return "归档成果只读。已归档项目可先取消归档，修订当前交付版本";
+    if (version.isDeliveryVersion || version.review.status === "approved") return "审核通过的成果只读，请先在交付归档退回修改";
     return "";
   }
 
   function forkReason(project) {
-    if (window.BiddingProjectStore.get(projectId(project))?.termination) return "项目已终止归档，请先恢复项目";
+    if (window.BiddingProjectStore.get(projectId(project))?.termination) return "项目已终止归档，请先取消归档";
     const versions = load(project);
     if (versions.some(function (v) { return v.check.status === "checking" && v.archiveStatus !== "archived"; })) return "智能检查进行中，请等待检查完成";
     if (versions.some(function (v) { return v.review.status === "pending" && v.archiveStatus !== "archived"; })) return "人工审核进行中，请先完成审核或退回修改";
@@ -205,7 +206,8 @@
     for (const id of ["technical", "business"]) {
       if (!loadSnapshot(project, version.id, id) && !safeSet(snapshotStorageKey(project, version.id, id), JSON.stringify({ pages: snapshots[id], savedAt: now }))) return { saved: false };
     }
-    recordReview(project, version.id, source === "delivery" ? "交付退回" : "审核退回",
+    const unarchived = source === "delivery" && project.status === "archived";
+    recordReview(project, version.id, unarchived ? "取消归档" : source === "delivery" ? "交付退回" : "审核退回",
       { status: "returned", returnedAt: now, returnedBy: operator(), returnReason: reason }, reason);
     const qualityState = { status: "idle", batch: 0, score: 0, startedAt: 0, issues: {}, versionId: version.id, versionNumber: version.number };
     const revised = update(project, version.id, {
@@ -219,9 +221,11 @@
       safeSet("biddingWordFlow:v1:" + projectId(project) + ":" + id, JSON.stringify({ pages: snapshots[id], savedAt: now }));
     });
     safeSet("biddingQualityReview:v2:" + projectId(project), JSON.stringify(qualityState));
-    safeSet("biddingManualQualityReview:v1:" + projectId(project), JSON.stringify({ status: "returned", versionId: version.id, version: version.number, returnReason: reason, returnedAt: now, returnedBy: operator(), returnSource: source }));
+    safeSet("biddingManualQualityReview:v1:" + projectId(project), JSON.stringify({ status: "returned", versionId: version.id, version: version.number, returnReason: reason, returnedAt: now, returnedBy: operator(), returnSource: source, unarchived: unarchived }));
     resetDelivery(project);
-    window.BiddingProjectStore.save(projectId(project), { stage: "标书编制", stageDetail: result.version.number + " 待修改并重新智能检查", status: "ongoing", progress: 88 });
+    const revision = { stage: "标书编制", stageDetail: result.version.number + " 待修改并重新智能检查", status: "ongoing", progress: 88 };
+    if (project.status === "archived") revision.deadlineText = window.BiddingProjectStore.deadlineState({ deadline: project.deadline }).label;
+    window.BiddingProjectStore.save(projectId(project), revision);
     return result;
   }
 

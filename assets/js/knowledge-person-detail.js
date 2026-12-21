@@ -16,7 +16,7 @@
   let selectedFileName = "";
   let selectedFile = null;
   let subrecordParsed = false;
-  let subrecordTimer = null;
+  let cancelSubrecord = null;
 
   const icons = {
     back: '<svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>',
@@ -73,13 +73,12 @@
 
   function recordActions(type, item) {
     const base = ' data-person-record-type="' + type + '" data-person-record-id="' + escapeHtml(item.id) + '"';
-    if (item.lifecycleState === "archived") {
-      return '<div class="knowledge-person-record-actions"><button class="text-btn compact-btn knowledge-view-btn" type="button" data-person-record-action="view"' + base + '><span class="btn-icon">' + icons.enter + '</span><span>查看</span></button><button class="danger-btn compact-btn" type="button" data-person-record-action="delete"' + base + '><span class="btn-icon">' + icons.trash + '</span><span>删除</span></button></div>';
-    }
-    if (person.lifecycleState === "archived") {
-      return '<div class="knowledge-person-record-actions"><button class="text-btn compact-btn knowledge-view-btn" type="button" data-person-record-action="view"' + base + '><span class="btn-icon">' + icons.enter + '</span><span>查看</span></button></div>';
-    }
-    return '<div class="knowledge-person-record-actions"><button class="text-btn compact-btn knowledge-view-btn" type="button" data-person-record-action="view"' + base + '><span class="btn-icon">' + icons.enter + '</span><span>查看</span></button><button class="ghost-btn compact-btn" type="button" data-person-record-action="edit"' + base + '><span class="btn-icon">' + icons.edit + '</span><span>编辑</span></button><button class="ghost-btn compact-btn" type="button" data-person-record-action="archive"' + base + '><span class="btn-icon">' + icons.archive + '</span><span>归档</span></button></div>';
+    const archived = item.lifecycleState === "archived";
+    const view = '<button class="text-btn compact-btn knowledge-view-btn" type="button" data-person-record-action="view"' + base + '><span class="btn-icon">' + icons.enter + '</span><span>查看</span></button>';
+    const edit = '<button class="ghost-btn compact-btn" type="button" data-person-record-action="edit"' + base + '><span class="btn-icon">' + icons.edit + '</span><span>编辑</span></button>';
+    const archive = '<button class="ghost-btn compact-btn" type="button" data-person-record-action="' + (archived ? "unarchive" : "archive") + '"' + base + '>' + window.BiddingArchive.content(archived) + '</button>';
+    const remove = '<button class="danger-btn compact-btn" type="button" data-person-record-action="delete"' + base + '><span class="btn-icon">' + icons.trash + '</span><span>删除</span></button>';
+    return '<div class="knowledge-person-record-actions">' + view + (person.lifecycleState === "archived" ? "" : archived ? archive + remove : edit + archive) + '</div>';
   }
 
   function sectionHead(title, description, actions) {
@@ -109,7 +108,7 @@
     const experiences = activeRecords(profile.experiences);
     const materials = activeRecords(profile.materials);
     const archived = archivedRecords();
-    const validityWarnings = certificates.map(function (item) { return validity.info(item); }).filter(function (info) { return info.warning; });
+    const validityWarnings = person.lifecycleState === "archived" ? [] : certificates.map(function (item) { return validity.info(item); }).filter(function (info) { return info.warning; });
     const expired = validityWarnings.filter(function (info) { return info.key === "expired"; }).length;
     const relatedCount = certificates.length + experiences.length + materials.length;
     const personArchived = person.lifecycleState === "archived";
@@ -119,13 +118,13 @@
     ];
     root.innerHTML = [
       '<div class="page-breadcrumb"><span>投标助手</span><span>/</span><a href="knowledge.html">知识库</a><span>/</span><a href="knowledge-people.html">人员档案</a><span>/</span><strong>' + escapeHtml(person.name) + '</strong></div>',
-      '<header class="knowledge-module-heading"><div><h1>人员档案详情</h1><p>以人员为主档，分别维护证书资质、项目经历、证明材料和投标引用记录。</p></div><div class="knowledge-heading-actions"><a class="secondary-btn" href="knowledge-people.html' + (personArchived ? '?view=archived' : '') + '"><span class="btn-icon">' + icons.back + '</span><span>返回人员列表</span></a></div></header>',
+      '<header class="knowledge-module-heading"><div><h1>人员档案详情</h1><p>以人员为主档，分别维护证书资质、项目经历、证明材料和投标引用记录。</p></div><div class="knowledge-heading-actions"><button type="button" class="secondary-btn" data-archive-person-profile>' + window.BiddingArchive.content(personArchived) + '</button><a class="secondary-btn" href="knowledge-people.html' + (personArchived ? '?view=archived' : '') + '"><span class="btn-icon">' + icons.back + '</span><span>返回人员列表</span></a></div></header>',
       '<section class="knowledge-person-hero card"><div class="knowledge-person-avatar">' + escapeHtml(person.name.slice(0, 1)) + '</div><div class="knowledge-person-identity"><div><h2>' + escapeHtml(person.name) + '</h2>' + statusTag(personArchived ? "已归档" : "在库", personArchived ? "gray" : "green") + statusTag("已关联 " + relatedCount + " 项在库资料", "blue") + '</div><p>' + escapeHtml(profile.department) + ' · ' + escapeHtml(profile.position) + '</p><span>' + escapeHtml(person.summary) + '</span></div><div class="knowledge-person-hero-meta"><div><span>投标角色</span><strong>' + escapeHtml(profile.bidRole) + '</strong></div><div><span>档案编号</span><strong>' + escapeHtml(person.id) + '</strong></div><div><span>' + (personArchived ? '归档时间' : '最近更新') + '</span><strong>' + escapeHtml(personArchived ? person.archivedAt || "-" : person.updatedAt) + '</strong></div></div></section>',
       '<section class="knowledge-metrics" aria-label="人员档案资料概览">',
-      '<article class="knowledge-metric card"><span class="knowledge-metric-icon' + (expired ? ' red' : validityWarnings.length ? ' orange' : '') + '">' + icons.certificate + '</span><div class="knowledge-metric-copy"><span>证书与资质</span><strong>' + certificates.length + '</strong><small>' + (expired ? expired + ' 项已过期 · 请立即更新' : validityWarnings.length ? validityWarnings.length + ' 项证书在 60 天内到期' : '证书有效期状态正常') + '</small></div></article>',
+      '<article class="knowledge-metric card"><span class="knowledge-metric-icon' + (expired ? ' red' : validityWarnings.length ? ' orange' : '') + '">' + icons.certificate + '</span><div class="knowledge-metric-copy"><span>证书与资质</span><strong>' + certificates.length + '</strong><small>' + (personArchived ? '人员已归档，暂停有效期预警' : expired ? expired + ' 项已过期 · 请立即更新' : validityWarnings.length ? validityWarnings.length + ' 项证书在 60 天内到期' : '证书有效期状态正常') + '</small></div></article>',
       '<article class="knowledge-metric card"><span class="knowledge-metric-icon cyan">' + icons.project + '</span><div class="knowledge-metric-copy"><span>项目经历</span><strong>' + experiences.length + '</strong><small>已关联可核验项目经历资料</small></div></article>',
       '<article class="knowledge-metric card"><span class="knowledge-metric-icon orange">' + icons.material + '</span><div class="knowledge-metric-copy"><span>证明材料</span><strong>' + materials.length + '</strong><small>来源文件与解析信息已关联</small></div></article>',
-      '<article class="knowledge-metric card"><span class="knowledge-metric-icon">' + icons.archive + '</span><div class="knowledge-metric-copy"><span>已归档资料</span><strong>' + archived.length + '</strong><small>归档后可查看或永久删除</small></div></article>',
+      '<article class="knowledge-metric card"><span class="knowledge-metric-icon">' + icons.archive + '</span><div class="knowledge-metric-copy"><span>已归档资料</span><strong>' + archived.length + '</strong><small>' + (personArchived ? '人员已归档，关联资料仅供查看' : '可查看、取消归档或删除') + '</small></div></article>',
       '</section>',
       '<section class="knowledge-person-workbench card"><div class="knowledge-person-tabs" role="tablist">',
       tabs.map(function (tab, index) {
@@ -135,6 +134,7 @@
       }).join(""),
       '</div><div class="knowledge-person-panel" id="personProfilePanel"></div></section>'
     ].join("");
+    root.querySelector("[data-archive-person-profile]").addEventListener("click", function () { window.knowledgePrototype.openArchive(person); });
     document.querySelectorAll("[data-person-tab]").forEach(function (button) {
       button.addEventListener("click", function () {
         activeTab = button.getAttribute("data-person-tab");
@@ -162,11 +162,14 @@
       const action = personArchived
         ? '<button class="danger-btn" type="button" data-delete-person-profile><span class="btn-icon">' + icons.trash + '</span><span>删除人员档案</span></button>'
         : '<button class="primary-btn" type="button" data-edit-person-profile><span class="btn-icon">' + icons.edit + '</span><span>编辑人员主档</span></button>';
-      panel.innerHTML = sectionHead("人员主档", personArchived ? "当前人员已归档，可查看主档和关联资料，确认无误后可删除。" : "维护人员身份、组织岗位和投标角色等稳定信息。", action) + '<div class="knowledge-person-info-grid">' + [
+      panel.innerHTML = sectionHead("人员主档", personArchived ? "当前人员已归档，关联资料仅供查看。取消归档后可继续维护。" : "维护人员身份、组织岗位和投标角色等稳定信息。", action) + '<div class="knowledge-person-info-grid">' + [
         ["姓名", person.name], ["所属部门", profile.department], ["岗位名称", profile.position], ["投标角色", profile.bidRole],
         ["档案状态", personArchived ? "已归档" : "在库"], ["最高学历", profile.education], ["从业年限", profile.years + " 年"], ["联系方式", profile.phone],
         ["电子邮箱", profile.email], ["关联资料", certificates.length + " 项证书、" + experiences.length + " 段经历、" + materials.length + " 项证明"]
       ].map(function (item) { return '<div><span>' + item[0] + '</span><strong>' + escapeHtml(item[1]) + '</strong></div>'; }).join("") + '</div><div class="knowledge-person-ability"><h4>核心能力</h4><div class="knowledge-detail-tags">' + profile.coreAbilities.map(function (tag) { return '<span>' + escapeHtml(tag) + '</span>'; }).join("") + '</div></div>';
+      const events = data.archiveEvents(person);
+      if (events.length) panel.insertAdjacentHTML("beforeend", '<div class="knowledge-person-ability"><h4>归档操作记录</h4><div class="knowledge-timeline">' +
+        events.slice().reverse().map(event => '<div><i></i><strong>' + escapeHtml(event.action) + '</strong><span>' + escapeHtml(event.at + " · " + (event.by || "—")) + '</span></div>').join("") + '</div></div>');
     } else if (activeTab === "certificates") {
       const add = personArchived ? "" : '<button class="secondary-btn" type="button" data-add-person-record="certificate"><span class="btn-icon">' + icons.upload + '</span><span>导入证书</span></button>';
       const rows = certificates.map(function (item) { const info = validity.info(item); return [fileCell(item.name, item.file, item.type), escapeHtml(item.type) + '<small>' + escapeHtml(item.number) + '</small>', escapeHtml(item.issuer), escapeHtml(info.dateText || item.issueDate + " 取得"), statusTag(info.label, info.tone), recordActions("certificate", item)]; });
@@ -184,7 +187,7 @@
     } else {
       const archived = archivedRecords();
       const rows = archived.map(function (entry) { const item = entry.item; return [fileCell(item.name, item.file, recordSummary(entry.type, item)), recordTypeLabel(entry.type), escapeHtml(item.archivedAt || "-"), escapeHtml(item.archivedBy || currentUserName), escapeHtml(recordSummary(entry.type, item)), recordActions(entry.type, item)]; });
-      panel.innerHTML = sectionHead("已归档资料", "集中展示当前人员已归档的证书、项目经历和证明材料，归档后可查看或删除。") + (rows.length ? tableHtml(["资料名称", "资料类型", "归档时间", "归档人", "当前相关内容", "操作"], rows) : emptyHtml("暂无已归档资料", "证书、项目经历或证明材料归档后将在这里集中展示。"));
+      panel.innerHTML = sectionHead("已归档资料", personArchived ? "当前人员已归档，关联资料仅供查看。请先取消人员归档再维护资料。" : "已归档的证书、项目经历和证明材料可查看、取消归档或删除。") + (rows.length ? tableHtml(["资料名称", "资料类型", "归档时间", "归档人", "当前相关内容", "操作"], rows) : emptyHtml("暂无已归档资料", "证书、项目经历或证明材料归档后将在这里集中展示。"));
     }
     bindPanelActions(panel);
   }
@@ -202,7 +205,7 @@
         const action = button.getAttribute("data-person-record-action");
         if (!item) return;
         if (action === "edit") openRecordModal(type, item);
-        if (action === "archive") window.knowledgePrototype.openArchive(item);
+        if (action === "archive" || action === "unarchive") window.knowledgePrototype.openArchive(item);
         if (action === "delete") window.knowledgePrototype.openDelete(item);
         if (action === "view") {
           item.categoryLabel = recordTypeLabel(type);
@@ -210,7 +213,6 @@
           item.owner = item.owner || currentUserName;
           item.summary = item.summary || recordSummary(type, item);
           item.description = item.description || "来源文件已完成解析并关联“" + person.name + "”的人员档案。";
-          item.detailReadOnly = person.lifecycleState === "archived" && item.lifecycleState !== "archived";
           window.knowledgePrototype.openDetail(item);
         }
       });
@@ -258,11 +260,14 @@
     selectedFileName = file.name;
     selectedFile = file;
     subrecordParsed = false;
-    if (subrecordTimer) window.clearTimeout(subrecordTimer);
-    document.getElementById("subrecordParseStatus").textContent = "AI 正在解析“" + file.name + "”并提取相关属性...";
+    cancelSubrecord?.();
     document.getElementById("subrecordParsedFields").classList.add("hidden");
     setSubrecordButton("AI 解析中", icons.scan, true);
-    subrecordTimer = window.setTimeout(function () {
+    const label = recordTypeLabel(currentRecordType);
+    cancelSubrecord = window.BiddingAiProcess.brief(document.getElementById("subrecordParseStatus"), [
+      ["我会从《" + file.name + "》中提取" + label + "信息。", "识别文件内容与关键字段"],
+      ["接下来对照" + person.name + "的人员档案，整理需要核对的字段。", currentRecordType === "certificate" ? "核对证书名称、编号与有效期" : "整理" + label + "信息"]
+    ], function () {
       const container = document.getElementById("subrecordParsedFields");
       container.innerHTML = '<div class="knowledge-ai-extract-head"><span>' + icons.scan + '</span><div><strong>AI 已自动填充</strong><small>以下信息来自上传文件，可直接修改后保存</small></div></div><div class="knowledge-form-grid">' + parsedSubrecordFields(currentRecordType, file.name) + '</div>';
       container.classList.remove("hidden");
@@ -270,18 +275,18 @@
       subrecordParsed = true;
       syncCertificateValidity();
       setSubrecordButton("确认导入", icons.check, false);
-    }, 720);
+    });
   }
 
   function openRecordModal(type, item) {
-    if (person.lifecycleState === "archived" && !item) return;
+    if (person.lifecycleState === "archived" || person.deleted || item?.lifecycleState === "archived") return;
     currentRecordType = type;
     currentRecordMode = item ? "edit" : "create";
     currentRecordItem = item || null;
     selectedFileName = item ? item.file : "";
     selectedFile = null;
     subrecordParsed = Boolean(item);
-    if (subrecordTimer) window.clearTimeout(subrecordTimer);
+    cancelSubrecord?.();
     const label = recordTypeLabel(type);
     document.getElementById("personSubrecordTitle").textContent = item ? "编辑" + label : "导入" + label;
     document.getElementById("personSubrecordSubtitle").textContent = item ? "可修改解析信息，也可重新上传来源文件并重新解析。" : "上传资料后，AI 将自动提取信息并关联到“" + person.name + "”。";
@@ -313,14 +318,18 @@
   document.addEventListener("change", function (event) { if (event.target.id === "subrecordValidityMode") syncCertificateValidity(); });
 
   function closeRecordModal() {
-    if (subrecordTimer) window.clearTimeout(subrecordTimer);
-    subrecordTimer = null;
+    cancelSubrecord?.();
+    cancelSubrecord = null;
     currentRecordItem = null;
     selectedFile = null;
     window.knowledgePrototype.closeLayers();
   }
 
   function saveSubrecord() {
+    if (person.deleted || person.lifecycleState === "archived" || currentRecordItem && (!data.canManage(currentRecordItem) || currentRecordItem.lifecycleState === "archived")) {
+      closeRecordModal();
+      return window.showToast("档案状态已变化，请核对后重新操作", "warning");
+    }
     if (currentRecordMode === "create") {
       const fileInput = document.getElementById("subrecordFile");
       if (!fileInput || !fileInput.files.length || !subrecordParsed) {
@@ -390,7 +399,7 @@
   document.addEventListener("keydown", function (event) { if (event.key === "Escape" && modal.classList.contains("open")) closeRecordModal(); });
   document.addEventListener("knowledge-record-changed", function (event) {
     if (!event.detail || !person) return;
-    if (event.detail.id === person.id || findRecord("certificate", event.detail.id) || findRecord("experience", event.detail.id) || findRecord("material", event.detail.id)) renderShell();
+    if (event.detail.action === "sync" || event.detail.id === person.id || findRecord("certificate", event.detail.id) || findRecord("experience", event.detail.id) || findRecord("material", event.detail.id)) renderShell();
   });
 
   renderShell();

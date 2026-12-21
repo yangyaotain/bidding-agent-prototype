@@ -1281,8 +1281,152 @@
     historyRecords: historyRecords,
     certificates: certificates
   });
-  window.KnowledgePrototypeData.save = function () {
-    window.BiddingDemoSession.saveModel("knowledge:v1", window.KnowledgePrototypeData);
+  const knowledge = window.KnowledgePrototypeData;
+  const session = window.BiddingDemoSession;
+  const collections = {
+    company: "companyRecords", certificates: "certificates", cases: "caseRecords",
+    solutions: "solutionRecords", business: "businessRecords", templates: "templateRecords",
+    charts: "chartRecords", history: "historyRecords", pending: "assets"
+  };
+  knowledge.assetCollection = function (category) {
+    return knowledge[collections[category]];
+  };
+  knowledge.moveAsset = function (record, category) {
+    if (record.category === category) return;
+    const from = knowledge.assetCollection(record.category);
+    const to = knowledge.assetCollection(category);
+    const index = from ? from.indexOf(record) : -1;
+    if (index < 0 || !to) return;
+    from.splice(index, 1);
+    to.unshift(record);
+    knowledge.categories.forEach(function (entry) {
+      if (entry.key === record.category) entry.count -= 1;
+      if (entry.key === category) entry.count += 1;
+    });
+    record.category = category;
+  };
+
+  // 任务随资料保存，换页后按原截止时间继续。预置的解析中资料没有任务。
+  let parseTimer = null;
+  const modelKey = "model:knowledge:v1";
+  let savedSnapshot = session.sessionStorage.getItem(modelKey);
+
+  // 同轮其他窗口可能先完成解析。保留列表与已打开详情引用，避免旧定时器覆盖新记录。
+  function syncKnowledge() {
+    if (!session.isCurrent()) return;
+    const snapshot = session.sessionStorage.getItem(modelKey);
+    if (!snapshot || snapshot === savedSnapshot) return;
+    const latest = JSON.parse(snapshot);
+    savedSnapshot = snapshot;
+    const keys = Object.values(collections).concat("peopleRecords");
+    // assets 还包含总览旧副本，不能与分类记录按同一编号合并。
+    function isLegacyCopy(key, item) { return key === "assets" && item.category !== "pending"; }
+    const byId = new Map(keys.flatMap(function (key) {
+      return knowledge[key].filter(function (item) { return !isLegacyCopy(key, item); }).map(function (item) { return [item.id, item]; });
+    }));
+    const updated = [];
+    keys.forEach(function (key) {
+      const records = latest[key].map(function (item) {
+        if (isLegacyCopy(key, item)) return item;
+        const current = byId.get(item.id);
+        if (!current) return item;
+        if (typeof Blob !== "undefined" && current.sourceFile instanceof Blob && item.sourceFile?.demoFileToken && current.uploadedAt === item.uploadedAt) {
+          item.sourceFile = current.sourceFile;
+        }
+        Object.keys(current).forEach(function (field) { if (!(field in item)) delete current[field]; });
+        Object.assign(current, item);
+        updated.push(current);
+        return current;
+      });
+      knowledge[key].splice(0, knowledge[key].length, ...records);
+    });
+    knowledge.categories = latest.categories;
+    if (JSON.stringify(knowledge.peopleProfiles) !== JSON.stringify(latest.peopleProfiles)) {
+      const profiles = new Map(knowledge.peopleProfiles.map(function (profile) { return [profile.id, profile]; }));
+      knowledge.peopleProfiles = latest.peopleProfiles.map(function (profile) {
+        return Object.assign(profiles.get(profile.id) || {}, profile);
+      });
+    }
+    scheduleParsing();
+    document.dispatchEvent(new CustomEvent("knowledge-record-changed", { detail: { action: "sync", records: updated } }));
+  }
+  // 人员归档不改写子资料，取消归档后仍按各条资料原有状态判断。
+  knowledge.canManage = function (item) {
+    if (!item || item.deleted) return false;
+    if (item.category === "people") return knowledge.peopleRecords.includes(item);
+    if (item.category !== "people-record") return !!knowledge.assetCollection(item.category)?.includes(item);
+    const profile = knowledge.peopleProfiles.find(function (entry) {
+      return [entry.certificates, entry.experiences, entry.materials].some(list => list?.includes(item));
+    });
+    return !!profile && knowledge.peopleRecords.some(person => person.id === profile.id && !person.deleted && person.lifecycleState !== "archived");
+  };
+
+  knowledge.archiveEvents = function (item) {
+    if (item.archiveHistory) return item.archiveHistory;
+    return item.archivedAt ? [{ action: "归档", at: item.archivedAt, by: item.archivedBy }] : [];
+  };
+
+  knowledge.changeArchive = function (item, restore, operator) {
+    syncKnowledge();
+    if (!session.isCurrent() || !knowledge.canManage(item) || (item.lifecycleState === "archived") !== restore) return false;
+    const now = new Date();
+    const at = now.toLocaleString("sv-SE").slice(0, 19);
+    item.archiveHistory = knowledge.archiveEvents(item).concat({ action: restore ? "取消归档" : "归档", at, by: operator });
+    item.lifecycleState = restore ? "active" : "archived";
+    if (restore) {
+      delete item.archivedAt;
+      delete item.archivedBy;
+      if (item.parseTask && item.parseTask.remainingMs != null) {
+        item.parseTask.dueAt = now.getTime() + item.parseTask.remainingMs;
+        delete item.parseTask.remainingMs;
+      }
+    } else {
+      item.archivedAt = at.slice(0, 10);
+      item.archivedBy = operator;
+      if (item.parseTask) item.parseTask.remainingMs = Math.max(0, item.parseTask.dueAt - now.getTime());
+    }
+    document.dispatchEvent(new CustomEvent("knowledge-record-changed", {
+      detail: { action: restore ? "unarchive" : "archive", id: item.id, records: [item] }
+    }));
+    return true;
+  };
+
+  function pendingAssets() {
+    return Object.values(collections).flatMap(function (key) {
+      return knowledge[key].filter(function (record) {
+        return record.parseStatus === "processing" && record.parseTask && !record.deleted && record.lifecycleState !== "archived";
+      });
+    });
+  }
+
+  function scheduleParsing() {
+    if (parseTimer !== null) window.clearTimeout(parseTimer);
+    parseTimer = null;
+    const pending = pendingAssets();
+    if (!pending.length) return;
+    const next = Math.min(...pending.map(function (record) { return record.parseTask.dueAt; }));
+    parseTimer = window.setTimeout(finishParsing, Math.max(0, next - Date.now()));
+  }
+
+  function finishParsing() {
+    if (!session.isCurrent()) return;
+    syncKnowledge();
+    const now = Date.now();
+    const finished = pendingAssets().filter(function (record) { return record.parseTask.dueAt <= now; });
+    if (!finished.length) return scheduleParsing();
+    finished.forEach(function (record) {
+      const fields = record.parseTask.fields;
+      if (fields.category) knowledge.moveAsset(record, fields.category);
+      Object.assign(record, fields, { parseStatus: "stored" });
+      delete record.parseTask;
+    });
+    document.dispatchEvent(new CustomEvent("knowledge-record-changed", { detail: { action: "parsed", records: finished } }));
+  }
+
+  knowledge.save = function () {
+    session.saveModel("knowledge:v1", knowledge);
+    savedSnapshot = session.sessionStorage.getItem(modelKey);
+    scheduleParsing();
   };
   window.KnowledgePrototypeData.addPerson = function (name, department, position) {
     const data = window.KnowledgePrototypeData;
@@ -1295,5 +1439,11 @@
     data.categories.forEach(function (category) { if (category.key === "people" || category.key === "all") category.count += 1; });
     return person;
   };
-  document.addEventListener("knowledge-record-changed", window.KnowledgePrototypeData.save);
+  document.addEventListener("knowledge-record-changed", function (event) {
+    if (event.detail?.action !== "sync") knowledge.save();
+  });
+  window.addEventListener("storage", function (event) {
+    if (session.sessionStorage.matchesKey(event.key, modelKey)) syncKnowledge();
+  });
+  finishParsing();
 })();

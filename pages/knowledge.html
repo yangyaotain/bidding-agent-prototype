@@ -6,6 +6,7 @@
   <title>知识库 - 投标助手</title>
   <link rel="stylesheet" href="../assets/css/theme.css" />
   <link rel="stylesheet" href="../assets/css/layout.css" />
+  <link rel="stylesheet" href="../assets/css/ai-process.css" />
   <link rel="stylesheet" href="../assets/css/knowledge.css" />
 </head>
 <body class="app-page knowledge-module-page" data-page="knowledge" data-knowledge-section="all">
@@ -29,7 +30,7 @@
     <section class="knowledge-metrics five" aria-label="知识资产概览">
       <article class="knowledge-metric card">
         <span class="knowledge-metric-icon"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12v17H6a2 2 0 0 0-2 2V5z"/><path d="M8 7h6M8 11h7"/></svg></span>
-        <div class="knowledge-metric-copy"><span>在库资料</span><strong>51</strong><small>当前可检索和使用的资料</small></div>
+        <div class="knowledge-metric-copy"><span>在库资料</span><strong>51</strong><small>包含已入库和解析中的资料</small></div>
       </article>
       <article class="knowledge-metric card">
         <span class="knowledge-metric-icon green"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
@@ -37,7 +38,7 @@
       </article>
       <article class="knowledge-metric card">
         <span class="knowledge-metric-icon cyan"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
-        <div class="knowledge-metric-copy"><span>解析中</span><strong>7</strong><small>正在上传、识别或结构化处理</small></div>
+        <div class="knowledge-metric-copy"><span>解析中</span><strong>7</strong><small>后台正在识别资料并提取信息</small></div>
       </article>
       <article class="knowledge-metric card">
         <span class="knowledge-metric-icon red"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
@@ -45,7 +46,7 @@
       </article>
       <article class="knowledge-metric card">
         <span class="knowledge-metric-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M9 13h6"/></svg></span>
-        <div class="knowledge-metric-copy"><span>已归档</span><strong>9</strong><small>已移出在库列表，可查看或永久删除</small></div>
+        <div class="knowledge-metric-copy"><span>已归档</span><strong>9</strong><small>可查看、取消归档或删除</small></div>
       </article>
     </section>
 
@@ -89,8 +90,8 @@
         <div class="knowledge-table-wrap" id="knowledgeTableWrap">
           <table class="knowledge-table" aria-label="知识资产列表">
             <colgroup>
-              <col style="width:20%"/><col style="width:14%"/><col style="width:19%"/>
-              <col style="width:12%"/><col style="width:13%"/><col style="width:10%"/><col style="width:12%"/>
+              <col/><col style="width:12%"/><col style="width:15%"/>
+              <col style="width:10%"/><col style="width:12%"/><col style="width:10%"/><col/>
             </colgroup>
             <thead><tr><th>资料名称</th><th>分类与类型</th><th>AI 解析摘要</th><th>资料状态</th><th>有效期</th><th>最近更新</th><th>操作</th></tr></thead>
             <tbody id="knowledgeTableBody"></tbody>
@@ -117,6 +118,7 @@
 
   <script src="../assets/js/prototype-session.js"></script>
   <script src="../assets/js/common.js"></script>
+  <script src="../assets/js/ai-process.js"></script>
   <script src="../assets/js/knowledge-data.js"></script>
   <script src="../assets/js/knowledge-common.js?v=20261201-archive-version"></script>
   <script src="../assets/js/knowledge.js?v=20261201-archive-version"></script>

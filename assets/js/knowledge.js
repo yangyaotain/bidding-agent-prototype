@@ -15,17 +15,17 @@
     history: data.historyRecords || []
   };
   const isCatalogPage = Object.prototype.hasOwnProperty.call(catalogCollections, activeSection);
-  const overviewRecords = [].concat(
-    (data.assets || []).filter(function (item) { return item.category === "pending"; }),
-    data.companyRecords || [], data.certificates || [], data.peopleRecords || [], data.caseRecords || [],
-    data.solutionRecords || [], data.businessRecords || [], data.templateRecords || [], data.chartRecords || [], data.historyRecords || []
-  );
+  function getOverviewRecords() {
+    const pending = (data.assets || []).filter(function (item) { return item.category === "pending"; });
+    return pending.concat(data.companyRecords, data.certificates, data.peopleRecords, data.caseRecords,
+      data.solutionRecords, data.businessRecords, data.templateRecords, data.chartRecords, data.historyRecords);
+  }
   const currentUserName = (window.AppCurrentUser && window.AppCurrentUser.name) || "李明远";
   const validity = window.KnowledgeValidity || { info: function () { return { applicable: false, warning: false, key: "none", label: "不涉及", tone: "gray", dateText: "" }; } };
-  const profileMap = (data.peopleProfiles || []).reduce(function (result, profile) {
-    result[profile.id] = profile;
-    return result;
-  }, {});
+  function indexProfiles() {
+    return Object.fromEntries((data.peopleProfiles || []).map(function (profile) { return [profile.id, profile]; }));
+  }
+  let profileMap = indexProfiles();
   let activeTab = new URLSearchParams(window.location.search).get("view") || "instore";
   let mainPage = 1;
   const mainPageSize = 10;
@@ -33,9 +33,7 @@
   const icons = {
     person: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.7 3.1-6.5 7-6.5s7 2.8 7 6.5"/></svg>',
     enter: '<svg viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></svg>',
-    more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>',
     edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></svg>',
-    archive: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M9 13h6"/></svg>',
     trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>'
   };
 
@@ -45,15 +43,11 @@
     });
   }
 
-  function closeRowMenus() {
-    document.querySelectorAll(".knowledge-row-menu").forEach(function (menu) { menu.classList.add("hidden"); });
-    document.querySelectorAll(".knowledge-more-btn").forEach(function (button) { button.setAttribute("aria-expanded", "false"); });
-  }
 
   function recordStatus(item) {
     if (item.lifecycleState === "archived") return { key: "archived", label: "已归档", tone: "gray", note: (item.archivedAt || "-") + " · " + (item.archivedBy || currentUserName) };
     if (item.parseStatus === "processing") return { key: "processing", label: "解析中", tone: "blue", note: "正在提取资料属性" };
-    const note = item.manualFilled ? "AI 未识别结果，已人工补充" : item.category === "certificates" && item.dateRange ? "AI 识别：" + item.dateRange : "AI 已提取标签与摘要";
+    const note = item.manualFilled ? "AI 未识别结果，已人工补充" : item.category === "certificates" && !item.uploadedAt && item.dateRange ? "AI 识别：" + item.dateRange : "AI 已提取标签与摘要";
     return { key: "stored", label: "已入库", tone: "green", note: note };
   }
 
@@ -108,6 +102,13 @@
       const label = metric.querySelector("span");
       const value = metric.querySelector("strong");
       if (label && value && Object.prototype.hasOwnProperty.call(values, label.textContent.trim())) value.textContent = values[label.textContent.trim()];
+      if (label?.textContent.trim() === "有效期预警") {
+        const expired = validityAlerts.filter(function (item) { return itemValidity(item).tone === "red"; }).length;
+        const missing = validityAlerts.filter(function (item) { return itemValidity(item).key === "missing"; }).length;
+        const expiring = validityAlerts.length - expired - missing;
+        const notes = [expired && expired + " 项已过期", expiring && expiring + " 项临期", missing && missing + " 项日期待补充"];
+        metric.querySelector("small").textContent = notes.filter(Boolean).join(" · ") || "当前暂无有效期预警";
+      }
     });
     [
       ["instore", active.length],
@@ -128,7 +129,11 @@
   }
 
   function prioritizeValidityWarnings(records) {
-    if (activeTab !== "validity-alert" && activeTab !== "expiring") return records;
+    if (activeTab !== "validity-alert" && activeTab !== "expiring") {
+      return records.sort(function (left, right) {
+        return (right.uploadedAt || 0) - (left.uploadedAt || 0) || (left.uploadOrder || 0) - (right.uploadOrder || 0);
+      });
+    }
     return records.slice().sort(function (left, right) {
       const leftInfo = itemValidity(left);
       const rightInfo = itemValidity(right);
@@ -141,37 +146,34 @@
     });
   }
 
-  function actionMenu(item) {
-    const archived = item.lifecycleState === "archived";
-    if (!archived && item.parseStatus === "processing") return "";
-    return [
-      '<button class="ghost-btn compact-btn knowledge-more-btn" type="button" aria-expanded="false" title="更多操作" aria-label="更多操作"><span class="btn-icon">' + icons.more + '</span><span>更多</span></button>',
-      '<div class="knowledge-row-menu hidden">',
-      archived
-        ? '<button class="danger" type="button" data-knowledge-action="delete" data-knowledge-id="' + escapeHtml(item.id) + '">' + icons.trash + '<span>删除资料</span></button>'
-        : '<button type="button" data-knowledge-action="edit" data-knowledge-id="' + escapeHtml(item.id) + '">' + icons.edit + '<span>编辑资料</span></button><button type="button" data-knowledge-action="archive" data-knowledge-id="' + escapeHtml(item.id) + '">' + icons.archive + '<span>归档资料</span></button>',
-      '</div>'
-    ].join("");
-  }
-
   function rowActions(item) {
-    return '<div class="knowledge-row-actions"><button class="text-btn compact-btn knowledge-view-btn" type="button" data-knowledge-action="detail" data-knowledge-id="' + escapeHtml(item.id) + '"><span class="btn-icon">' + icons.enter + '</span><span>查看</span></button>' + actionMenu(item) + '</div>';
+    const archived = item.lifecycleState === "archived";
+    const prefix = item.category === "people" ? "person-" : "";
+    function button(action, content, style) {
+      return '<button type="button" class="compact-btn ' + style + '" data-knowledge-action="' + action +
+        '" data-knowledge-id="' + escapeHtml(item.id) + '">' + content + '</button>';
+    }
+    const viewLabel = isPeoplePage ? (archived ? "查看档案" : "进入档案") : "查看";
+    const view = button(prefix + "detail", '<span class="btn-icon">' + icons.enter + '</span><span>' + viewLabel + '</span>', "text-btn knowledge-view-btn");
+    const edit = !archived && item.parseStatus !== "processing"
+      ? button(prefix + "edit", '<span class="btn-icon">' + icons.edit + '</span><span>编辑</span>', "ghost-btn") : "";
+    const archive = button(archived ? "unarchive" : "archive", window.BiddingArchive.content(archived), "ghost-btn");
+    const remove = archived ? button(prefix + "delete", '<span class="btn-icon">' + icons.trash + '</span><span>删除</span>', "danger-btn") : "";
+    return '<div class="knowledge-row-actions">' + view + edit + archive + remove + '</div>';
   }
 
   function commonRow(item, showCategory, showValidity) {
     const status = recordStatus(item);
-    const typeTags = (item.tags || []).slice(0, 2).join(" · ");
-    const categoryTitle = showCategory ? (item.categoryLabel || "知识资料") : (item.type || "资料");
+    const typeTags = status.key === "processing" ? "" : (item.tags || []).slice(0, 2).join(" · ");
+    const categoryTitle = showCategory ? (item.categoryLabel || "知识资料") : status.key === "processing" ? "待识别" : (item.type || "资料");
     const categoryNote = status.key === "processing" ? "解析完成后自动更新" : showCategory ? (item.type || "未识别类型") : (typeTags || "AI 自动生成标签");
     const isPerson = item.category === "people";
-    const actions = isPerson
-      ? '<div class="knowledge-row-actions"><button class="text-btn compact-btn knowledge-view-btn" type="button" data-knowledge-action="person-detail" data-knowledge-id="' + escapeHtml(item.id) + '"><span class="btn-icon">' + icons.enter + '</span><span>进入档案</span></button></div>'
-      : rowActions(item);
+    const actions = rowActions(item);
     return [
       '<tr data-knowledge-row="' + escapeHtml(item.id) + '">',
       '<td><div class="knowledge-name-cell">' + (isPerson ? '<span class="knowledge-file-icon person">' + icons.person + '</span>' : fileIconMarkup(item.file)) + '<div><button class="knowledge-name-button" type="button" data-knowledge-action="' + (isPerson ? 'person-detail' : 'detail') + '" data-knowledge-id="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + '</button><span>' + escapeHtml((item.file || item.id) + (item.sourceProjectId && item.version ? ' · ' + item.version : '')) + '</span></div></div></td>',
       '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(categoryTitle) + '</strong><span>' + escapeHtml(categoryNote) + '</span></div></td>',
-      '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(item.summary || item.description || "AI 正在生成内容摘要") + '</strong><span>' + escapeHtml(typeTags) + '</span></div></td>',
+      '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(status.key === "processing" ? "后台解析中，完成后自动更新" : item.summary || item.description || "未填写") + '</strong><span>' + escapeHtml(typeTags) + '</span></div></td>',
       '<td><div class="knowledge-cell-stack"><span class="status-tag ' + status.tone + '">' + status.label + '</span><small>' + escapeHtml(status.note) + '</small></div></td>',
       showValidity ? '<td>' + validityCellHtml(item) + '</td>' : '',
       '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(status.key === "archived" ? item.archivedAt || "-" : item.updatedAt || "-") + '</strong><span>' + escapeHtml(status.key === "archived" ? item.archivedBy || currentUserName : currentUserName) + '</span></div></td>',
@@ -189,7 +191,21 @@
       (category === "all" || item.category === category);
   }
 
+  function renderEmptyState(id, count) {
+    const empty = document.getElementById(id);
+    empty.classList.toggle("hidden", count !== 0);
+    if (count) return;
+    const title = empty.querySelector("strong");
+    const hint = empty.querySelector("span");
+    title.dataset.defaultText ||= title.textContent;
+    hint.dataset.defaultText ||= hint.textContent;
+    const noneArchived = activeTab === "archived" && !currentCollection().some(item => !item.deleted && item.lifecycleState === "archived");
+    title.textContent = noneArchived ? (isPeoplePage ? "暂无已归档人员" : "暂无已归档资料") : title.dataset.defaultText;
+    hint.textContent = noneArchived ? "归档后会在这里显示，可查看、取消归档或删除。" : hint.dataset.defaultText;
+  }
+
   function renderMainRecords() {
+    const overviewRecords = getOverviewRecords();
     syncRecordSummary(overviewRecords);
     const filtered = prioritizeValidityWarnings(overviewRecords.filter(mainMatches));
     const pageCount = Math.max(1, Math.ceil(filtered.length / mainPageSize));
@@ -198,7 +214,7 @@
     const visible = filtered.slice(offset, offset + mainPageSize);
     document.getElementById("knowledgeTableBody").innerHTML = visible.map(function (item) { return commonRow(item, true, true); }).join("");
     document.getElementById("knowledgeTableWrap").classList.toggle("hidden", filtered.length === 0);
-    document.getElementById("knowledgeEmptyState").classList.toggle("hidden", filtered.length !== 0);
+    renderEmptyState("knowledgeEmptyState", filtered.length);
     document.getElementById("knowledgeResultCount").textContent = "当前展示 " + visible.length + " 条 · 筛选结果 " + filtered.length + " 项 · 资料共 " + overviewRecords.length + " 项";
     const pagination = document.getElementById("knowledgePagination");
     pagination.innerHTML = '<button class="knowledge-page-btn" type="button" data-main-page="' + Math.max(1, mainPage - 1) + '" aria-label="上一页"' + (mainPage === 1 ? ' disabled' : '') + '>‹</button>' +
@@ -221,9 +237,9 @@
     const showValidity = true;
     document.getElementById("catalogTableBody").innerHTML = filtered.map(function (item) { return commonRow(item, false, showValidity); }).join("");
     document.getElementById("catalogTableWrap").classList.toggle("hidden", filtered.length === 0);
-    document.getElementById("catalogEmptyState").classList.toggle("hidden", filtered.length !== 0);
+    renderEmptyState("catalogEmptyState", filtered.length);
     const label = document.body.getAttribute("data-category-label") || "知识资料";
-    const count = (catalogCollections[activeSection] || []).length;
+    const count = (catalogCollections[activeSection] || []).filter(item => !item.deleted).length;
     document.getElementById("catalogResultCount").textContent = "当前展示 " + filtered.length + " 条资料 · " + label + "共 " + count + " 项";
   }
 
@@ -235,9 +251,6 @@
     const archived = item.lifecycleState === "archived";
     const validitySummary = personValiditySummary(item);
     const attention = archived ? (item.archivedAt || "-") + " · " + (item.archivedBy || currentUserName) : validitySummary.warning ? validitySummary.dateText : "人员主档已建立";
-    const menu = archived
-      ? '<button class="danger" type="button" data-knowledge-action="person-delete" data-knowledge-id="' + escapeHtml(item.id) + '">' + icons.trash + '<span>删除人员</span></button>'
-      : '<button type="button" data-knowledge-action="person-edit" data-knowledge-id="' + escapeHtml(item.id) + '">' + icons.edit + '<span>编辑人员</span></button><button type="button" data-knowledge-action="person-archive" data-knowledge-id="' + escapeHtml(item.id) + '">' + icons.archive + '<span>归档人员</span></button>';
     return [
       '<tr data-knowledge-row="' + escapeHtml(item.id) + '">',
       '<td><div class="knowledge-name-cell"><span class="knowledge-file-icon person">' + icons.person + '</span><div><button class="knowledge-name-button" type="button" data-knowledge-action="person-detail" data-knowledge-id="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + '</button><span>' + escapeHtml(item.id) + '</span></div></div></td>',
@@ -246,7 +259,7 @@
       '<td><div class="knowledge-cell-stack"><strong>' + certificateCount + ' 项证书 · ' + experienceCount + ' 段经历</strong><span>' + materialCount + ' 项证明材料已关联</span></div></td>',
       '<td><div class="knowledge-cell-stack"><span class="status-tag ' + (archived ? 'gray' : 'green') + '">' + (archived ? '已归档' : '在库') + '</span>' + (!archived && validitySummary.warning ? '<span class="status-tag ' + validitySummary.tone + ' knowledge-inline-validity">' + escapeHtml(validitySummary.label) + '</span>' : '') + '<small>' + escapeHtml(attention) + '</small></div></td>',
       '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(archived ? item.archivedAt || "-" : item.updatedAt) + '</strong><span>' + escapeHtml(archived ? item.archivedBy || currentUserName : currentUserName) + '</span></div></td>',
-      '<td><div class="knowledge-row-actions"><button class="text-btn compact-btn knowledge-view-btn" type="button" data-knowledge-action="person-detail" data-knowledge-id="' + escapeHtml(item.id) + '"><span class="btn-icon">' + icons.enter + '</span><span>' + (archived ? '查看档案' : '进入档案') + '</span></button><button class="ghost-btn compact-btn knowledge-more-btn" type="button" aria-expanded="false"><span class="btn-icon">' + icons.more + '</span><span>更多</span></button><div class="knowledge-row-menu hidden">' + menu + '</div></div></td>',
+      '<td>' + rowActions(item) + '</td>',
       '</tr>'
     ].join("");
   }
@@ -282,7 +295,7 @@
     const filtered = prioritizeValidityWarnings((data.peopleRecords || []).filter(peopleMatches));
     document.getElementById("peopleTableBody").innerHTML = filtered.map(peopleRow).join("");
     document.getElementById("peopleTableWrap").classList.toggle("hidden", filtered.length === 0);
-    document.getElementById("peopleEmptyState").classList.toggle("hidden", filtered.length !== 0);
+    renderEmptyState("peopleEmptyState", filtered.length);
     const total = (data.peopleRecords || []).filter(function (item) { return !item.deleted; }).length;
     document.getElementById("peopleResultCount").textContent = "当前展示 " + filtered.length + " 条" + (activeTab === "archived" ? "已归档" : activeTab === "expiring" ? "预警" : "在库") + "档案 · 人员档案共 " + total + " 项";
   }
@@ -290,7 +303,7 @@
   function currentCollection() {
     if (isPeoplePage) return data.peopleRecords || [];
     if (isCatalogPage) return catalogCollections[activeSection] || [];
-    return overviewRecords;
+    return getOverviewRecords();
   }
 
   function findItem(id) {
@@ -325,10 +338,6 @@
       window.knowledgePrototype.openPersonModal("edit", item);
       return;
     }
-    if (action === "person-archive") {
-      window.knowledgePrototype.openArchive(item);
-      return;
-    }
     if (action === "person-delete") {
       window.knowledgePrototype.openDelete(item);
       return;
@@ -336,34 +345,17 @@
     if (action === "detail") window.knowledgePrototype.openDetail(item);
     const presetCategory = activeSection !== "all" && activeSection !== "people" ? activeSection : "";
     if (action === "edit") window.knowledgePrototype.openAssetModal("edit", item, presetCategory);
-    if (action === "archive") window.knowledgePrototype.openArchive(item);
+    if (action === "archive" || action === "unarchive") window.knowledgePrototype.openArchive(item);
     if (action === "delete") window.knowledgePrototype.openDelete(item);
   }
 
   function bindTableEvents() {
     document.addEventListener("click", function (event) {
-      const more = event.target.closest(".knowledge-more-btn");
-      if (more) {
-        event.preventDefault();
-        event.stopPropagation();
-        const menu = more.parentElement.querySelector(".knowledge-row-menu");
-        const willOpen = menu.classList.contains("hidden");
-        closeRowMenus();
-        if (willOpen) {
-          menu.classList.remove("hidden");
-          more.setAttribute("aria-expanded", "true");
-        }
-        return;
-      }
       const actionButton = event.target.closest("[data-knowledge-action]");
-      if (actionButton) {
-        event.preventDefault();
-        event.stopPropagation();
-        closeRowMenus();
-        handleKnowledgeAction(actionButton.getAttribute("data-knowledge-action"), findItem(actionButton.getAttribute("data-knowledge-id")));
-        return;
-      }
-      closeRowMenus();
+      if (!actionButton) return;
+      event.preventDefault();
+      event.stopPropagation();
+      handleKnowledgeAction(actionButton.dataset.knowledgeAction, findItem(actionButton.dataset.knowledgeId));
     });
   }
 
@@ -435,18 +427,21 @@
     const allowedTabs = Array.from(document.querySelectorAll("[data-knowledge-tab]")).map(function (button) { return button.getAttribute("data-knowledge-tab"); });
     document.addEventListener("knowledge-record-changed", function (event) {
       const detail = event.detail || {};
-      if (["create-person", "import-person"].includes(detail.action) && Array.isArray(detail.records)) {
-        if (!isPeoplePage && !isCatalogPage) detail.records.slice().reverse().forEach(function (record) { overviewRecords.unshift(record); });
-        renderCurrentPage();
-        return;
-      }
-      if (detail.action === "create" && Array.isArray(detail.records)) {
+      if (["import-person", "create-person", "sync"].includes(detail.action)) profileMap = indexProfiles();
+      if (detail.action === "create" || detail.action === "replace") {
         if (!isPeoplePage && !isCatalogPage) {
-          detail.records.slice().reverse().forEach(function (record) { overviewRecords.unshift(record); });
           document.getElementById("knowledgeSearch").value = "";
           document.getElementById("knowledgeCategoryFilter").value = "all";
           mainPage = 1;
         } else if (isCatalogPage) {
+          const category = detail.records[0].category;
+          if (category !== activeSection) {
+            const destination = data.categories.find(function (item) { return item.key === category; });
+            if (destination) {
+              window.location.href = destination.href + "?view=processing";
+              return;
+            }
+          }
           document.getElementById("catalogSearch").value = "";
           document.getElementById("catalogTypeFilter").value = "all";
         }

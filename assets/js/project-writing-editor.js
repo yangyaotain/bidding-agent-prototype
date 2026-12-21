@@ -43,8 +43,8 @@
   const manualReviewStorageKey = "biddingManualQualityReview:v1:" + (project.id || "BID-202601-001");
   const writingGenerationStorageKey = "biddingWritingGeneration:v1:" + (project.id || "BID-202601-001");
   const legacyWritingGenerationStorageKey = "biddingWritingStartedAt:" + (project.id || "BID-202601-001");
-  const writingGenerationDuration = 12000;
-  const qualityReviewDuration = 7200;
+  const writingGenerationDuration = 18000;
+  const qualityReviewDuration = 15000;
   const qualityIssues = [
     {
       id: "Q-T-001",
@@ -282,16 +282,19 @@
   function defaultQualityState() {
     const currentVersion = baseBidVersion();
     const versionState = { versionId: currentVersion ? currentVersion.id : "", versionNumber: currentVersion ? currentVersion.number : "" };
+    const idle = Object.assign({ status: "idle", batch: 0, score: 0, startedAt: 0, reviewWillComplete: false, issues: baseIssueStatus("pending"), ignoredFrom: {} }, versionState);
+    // A previous version's findings must not replace a new generation in progress.
+    if (state.writingGeneration?.status === "generating") return idle;
     if (currentVersion && currentVersion.qualityState) return JSON.parse(JSON.stringify(Object.assign({}, currentVersion.qualityState, versionState)));
     const check = currentVersion ? currentVersion.check : {};
     if (check.status === "passed") return Object.assign({ status: "complete", batch: check.batch || 1, score: check.score || 98, startedAt: 0, reviewWillComplete: true, issues: baseIssueStatus("passed"), ignoredFrom: {} }, versionState);
     if (check.status === "result") return Object.assign({ status: "result", batch: check.batch || 1, score: check.score || 0, startedAt: 0, reviewWillComplete: false, issues: baseIssueStatus("pending"), ignoredFrom: {} }, versionState);
-    return Object.assign({ status: "idle", batch: 0, score: 0, startedAt: 0, reviewWillComplete: false, issues: baseIssueStatus("pending"), ignoredFrom: {} }, versionState);
+    return idle;
   }
 
   function loadQualityState() {
     const stored = safeStorageGet(qualityStorageKey);
-    if (!stored) return defaultQualityState();
+    if (!stored || state.writingGeneration?.status === "generating") return defaultQualityState();
     try {
       const parsed = JSON.parse(stored);
       if (!parsed || ["idle", "reviewing", "result", "complete"].indexOf(parsed.status) === -1) return defaultQualityState();
@@ -338,10 +341,10 @@
     const returnedFromDelivery = review.returnSource === "delivery" ||
       (!review.returnSource && String(project.stageDetail || "").indexOf("交付归档退回") !== -1);
     const sourceLabel = returnedFromDelivery ? "交付归档" : "质量审核";
-    one("#reviewReturnNoticeTitle").textContent = sourceLabel + "已退回修改";
-    one("#reviewReturnNoticeReason").textContent = "退回原因：" + String(review.returnReason).trim();
-    one("#reviewReturnNoticeMeta").textContent = "退回人：" + (review.returnedBy || project.owner || "李明远") +
-      " · 退回时间：" + formatReturnTime(review.returnedAt);
+    one("#reviewReturnNoticeTitle").textContent = review.unarchived ? "已取消归档，请修改后重新检查并送审" : sourceLabel + "已退回修改";
+    one("#reviewReturnNoticeReason").textContent = (review.unarchived ? "取消归档原因：" : "退回原因：") + String(review.returnReason).trim();
+    one("#reviewReturnNoticeMeta").textContent = (review.unarchived ? "操作人：" : "退回人：") + (review.returnedBy || project.owner || "李明远") +
+      (review.unarchived ? " · 操作时间：" : " · 退回时间：") + formatReturnTime(review.returnedAt);
     notice.classList.remove("hidden");
   }
 
@@ -599,6 +602,7 @@
   }
 
   function saveCurrentDocument(showMessage) {
+    if (state.writingGeneration?.status === "generating") return false;
     if (versionApi && versionApi.editReason(project, state.baseVersionId)) return false;
     window.clearTimeout(state.saveTimer);
     const pageContent = all(".bid-page-content", pagesRoot()).map(cleanDocumentClone);
@@ -631,6 +635,7 @@
   }
 
   function saveCurrentVersion(showNotification, revision) {
+    if (state.writingGeneration?.status === "generating" || state.quality?.status === "reviewing") return null;
     const lockReason = versionApi && versionApi.editReason(project, state.baseVersionId);
     if (lockReason) { if (showNotification) toast(lockReason, "warning"); return null; }
     const currentVersion = baseBidVersion() || latestBidVersion();
@@ -714,6 +719,11 @@
     saveProjectPatch({ stage: "标书编制", stageDetail: "当前版本已修改，待重新智能检查", progress: 88 });
     window.requestAnimationFrame(updateQualityReviewUI);
   }
+
+  // 归档可能早于自动保存计时器，先保留本轮正文草稿。
+  window.projectPrototype.saveBeforeArchive = function () {
+    return !state.dirty || saveCurrentDocument(false);
+  };
 
   function markDirty() {
     if (versionApi && versionApi.editReason(project, state.baseVersionId)) return;
@@ -1341,44 +1351,74 @@
     });
   }
 
-  function renderWritingGenerationOutputs(activeStep, complete) {
-    const thresholds = { technical: 2, business: 3, mapping: 4 };
-    Object.keys(thresholds).forEach(function (key) {
-      const row = one('[data-generation-output="' + key + '"]');
-      if (!row) return;
-      const threshold = thresholds[key];
-      const status = one("em", row);
-      row.classList.remove("current", "completed");
-      if (complete || activeStep > threshold) {
-        row.classList.add("completed");
-        setGenerationStatusTag(status, "complete");
-      } else if (activeStep === threshold) {
-        row.classList.add("current");
-        setGenerationStatusTag(status, "running");
-      } else {
-        setGenerationStatusTag(status, "waiting");
-      }
-    });
+  function revealWritingEditor() {
+    one(".bid-editor-shell").classList.remove("hidden");
+    one("#bidAiLauncher").classList.remove("hidden");
+    renderOutline();
+    renderDocument();
   }
 
-  function renderWritingGenerationTabStatus(activeStep, complete) {
-    [
-      { id: "technical", threshold: 2 },
-      { id: "business", threshold: 3 }
-    ].forEach(function (item) {
-      const element = one("#" + item.id + "QualityCount");
-      if (!element) return;
-      if (complete || activeStep > item.threshold) {
-        element.className = "status-tag green bid-quality-count";
-        element.textContent = "已生成";
-      } else if (activeStep === item.threshold) {
-        element.className = "status-tag blue bid-quality-count";
-        element.textContent = "生成中";
-      } else {
-        element.className = "status-tag gray bid-quality-count";
-        element.textContent = "等待生成";
-      }
-    });
+  let generationFeed;
+  let reviewFeed, reviewKey;
+  function showGenerationFeed(step, complete, pages, total, matters, knowledge) {
+    if (!generationFeed) {
+      generationFeed = window.BiddingAiProcess.create(one("#generationFeed"), [
+        ["我先读取《" + (project.fileName || "招标文件") + "》的解析结论，按技术标和商务标划分响应范围。", "读取投标事项与知识材料引用"],
+        ["我会按技术要求安排章节，把实施计划和服务响应放到对应位置。", "编排技术标正文"],
+        ["商务标需要能追溯到证明材料。我会按资格和业绩要求整理引用。", "汇编商务标与证明材料"],
+        ["接下来逐条核对采购要求，记录每一项由哪个章节响应。", "关联评分点与标书章节"],
+        ["人员证明缺失时，我会标为待补充。报价、偏离和关键承诺由你核实后确认。", "标记缺失材料与待确认承诺"],
+        ["我会核对两份文件的目录和来源关联，再开放正文编辑。", "生成技术标和商务标初稿"]
+      ]);
+    }
+    generationFeed.show(step - 1, ["", "", pages + " / " + total + " 页", knowledge + " / 21 份材料", matters + " / 93 条事项", "5 处待确认", "2 份文件"][step]);
+    if (complete) generationFeed.finish("已生成技术标 " + data.technical.pageCount + " 页、商务标 " + data.business.pageCount + " 页。请核实 5 处待确认标记。", "warning");
+  }
+
+  function setReviewProcessVisible(open) {
+    const toggle = one("#toggleReviewFeed");
+    one("#qualityFeed").classList.toggle("hidden", !open);
+    one("#qualityPanelTitle").textContent = open ? "AI 执行过程" : "检查结果";
+    const hasIssues = state.quality.status === "result" || qualityCounts().ignored > 0;
+    one("#qualityPanelHint").classList.toggle("hidden", open || !hasIssues);
+    toggle.setAttribute("aria-expanded", String(open));
+    one("span:last-child", toggle).textContent = open ? "查看检查结果" : "查看执行过程";
+  }
+
+  function showReviewFeed(mode, version, counts) {
+    const toggle = one("#toggleReviewFeed");
+    const running = mode === "reviewing";
+    const finished = mode === "result" || mode === "complete";
+    const justFinished = finished && toggle.classList.contains("hidden");
+    toggle.classList.toggle("hidden", !finished);
+    if (mode === "idle") {
+      reviewKey = "";
+      setReviewProcessVisible(false);
+      return;
+    }
+    const batch = state.quality.batch;
+    const key = [state.quality.versionId, version, batch].join("/");
+    const newTask = reviewKey !== key;
+    if (newTask) {
+      reviewKey = key;
+      reviewFeed = window.BiddingAiProcess.create(one("#qualityFeed"), [
+        ["我会使用 " + version + " 的技术标和商务标进行第 " + batch + " 次检查，确保两份文件来自同一版本。", "锁定本次检查快照"],
+        ["先核对资格证明与否决性条款，缺少依据的内容需要单独核实。", "核验资格条件与强制要求"],
+        ["我会按评分点查找对应章节，检查正文是否覆盖了每项采购要求。", "核对 93 条要求与章节关联"],
+        ["同一承诺可能出现在两份标书中。我会对照服务时效、报价和偏离表。", "比对技术标与商务标的表述"],
+        ["接下来对照目录和正文，核对页码、表格和图片的位置。", "检查两份标书的目录和格式"],
+        ["我会合并重复问题，并保留需要人工核对的正文位置。", "归并检查结果并定位章节"]
+      ]);
+    }
+    if (newTask || running || justFinished) {
+      setReviewProcessVisible(running || (!newTask && justFinished && !reviewFeed.following));
+    }
+    if (running) return;
+    const issue = qualityIssues.find(item => issueStatus(item) === "pending");
+    const next = issue ? "其中一项需要核对「" + issue.title + "」，位置在" + issue.location + "。"
+      : mode === "complete" ? "可查看人工审核状态。" : "请查看各项处理情况。";
+    reviewFeed.finish("已检查 248 项规则，得分 " + state.quality.score + " 分。" +
+      (counts.ignored ? "已忽略 " + counts.ignored + " 项。" : "") + next, issue || counts.ignored ? "warning" : "success");
   }
 
   function updateWritingGenerationUI() {
@@ -1389,9 +1429,10 @@
     const activeStep = complete ? 6 : Math.max(1, Math.min(6, Number(generation.activeStep || 1)));
     const normalized = Math.max(0, Math.min(1, (progress - 8) / 92));
     const totalPages = data.technical.pageCount + data.business.pageCount;
-    const pages = activeStep < 2 ? 0 : Math.min(totalPages, Math.round(totalPages * normalized));
-    const matters = activeStep < 4 ? 0 : Math.min(93, Math.round(93 * Math.max(0, (normalized - .45) / .55)));
-    const knowledge = activeStep < 2 ? 0 : Math.min(21, Math.round(21 * Math.max(0, (normalized - .18) / .82)));
+    const part = step => Math.min(1, Math.max(0, normalized * 6 - (step - 1)));
+    const pages = Math.round(data.technical.pageCount * part(2) + data.business.pageCount * part(3));
+    const matters = Math.round(93 * part(4));
+    const knowledge = Math.round(21 * part(3));
     const card = one("#qualityReviewStatusCard");
     const icon = one("#qualityReviewStatusIcon");
     const tag = one("#qualityReviewStatusTag");
@@ -1410,7 +1451,7 @@
       : '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v6h-6"/></svg>';
     one("#qualityReviewStatusTitle").textContent = complete ? "投标文件生成完成" : "AI 正在生成投标文件";
     one("#qualityReviewStatusDescription").textContent = complete
-      ? "技术标 " + data.technical.pageCount + " 页、商务标 " + data.business.pageCount + " 页已生成并建立响应关联；可继续编辑，或提交当前版本进行智能检查。"
+      ? "技术标 " + data.technical.pageCount + " 页、商务标 " + data.business.pageCount + " 页已生成。请核实人员材料、报价、偏离及关键承诺。"
       : "当前执行第 " + activeStep + " / 6 步：" + writingGenerationStepNames[activeStep - 1] + "。";
     tag.className = "status-tag " + (complete ? "green" : "blue");
     tag.textContent = complete ? "生成完成" : "生成中 " + progress + "%";
@@ -1425,7 +1466,7 @@
     editorStatus.setAttribute("data-quality-state", complete ? "complete" : "reviewing");
     editorStatusText.textContent = complete ? "投标文件：生成完成" : "投标文件：生成中 " + progress + "%";
     editorAction.disabled = false;
-    editorActionLabel.textContent = complete ? "查看结果" : "查看进度";
+    editorActionLabel.textContent = complete ? "查看生成过程" : "查看进度";
 
     setQualityMetric("#writingGenerationMetricDocuments", "2", "技术标、商务标");
     setQualityMetric("#writingGenerationMetricPages", (complete ? totalPages : pages) + " / " + totalPages, complete ? "技术标 " + data.technical.pageCount + " 页 · 商务标 " + data.business.pageCount + " 页" : "正在导入并编排正文");
@@ -1440,11 +1481,15 @@
     one("#writingGenerationProcessTag").textContent = complete ? "已完成" : "进行中";
     one("#writingGenerationProgressBar").style.width = progress + "%";
     one("#writingGenerationProgressText").textContent = progress + "%";
-    one("#writingGenerationOutputTag").className = "status-tag " + (complete ? "green" : "blue");
-    one("#writingGenerationOutputTag").textContent = complete ? "生成完成" : "生成中";
+    showGenerationFeed(activeStep, complete, pages, totalPages, matters, knowledge);
     renderWritingGenerationSteps(activeStep, complete);
-    renderWritingGenerationOutputs(activeStep, complete);
-    renderWritingGenerationTabStatus(activeStep, complete);
+    if (complete) {
+      ["technical", "business"].forEach(id => {
+        const status = one("#" + id + "QualityCount");
+        status.className = "status-tag green bid-quality-count";
+        status.textContent = "已生成";
+      });
+    }
     hideQualityComment(true);
     syncQualityToolbarNavigation();
   }
@@ -1587,6 +1632,7 @@
       renderQualitySteps(mode, 6, 100);
     }
 
+    showReviewFeed(mode, versionNumber, counts);
     renderQualityCategories(mode);
     renderQualityIssueList(mode);
     renderQualityTabStatus("technical", mode, counts.technical || {});
@@ -1648,11 +1694,12 @@
       progress: 64,
       status: project.status === "archived" ? "archived" : "ongoing"
     });
+    revealWritingEditor();
     setEditorQualityLocked(false);
     renderBidVersionContext();
     renderBidVersionHistory();
     updateQualityReviewUI();
-    setTaskDetailsOpen(false);
+    if (generationFeed.following) setTaskDetailsOpen(false);
     toast("投标文件已生成，可开始核对和编辑");
   }
 
@@ -1674,6 +1721,7 @@
     const stepNames = ["保存当前版本并建立检查快照", "资格条件与否决项检查", "评分点与响应覆盖检查", "技术与商务一致性检查", "目录、页码与格式检查", "结果归并与人工任务生成"];
     one("#qualityReviewStatusDescription").textContent = "当前执行第 " + activeStep + " / 6 步：" + stepNames[activeStep - 1] + "。编辑区已锁定本次检查快照。";
     one("#qualityReviewStatusTag").textContent = "检查中 " + progress + "%";
+    reviewFeed.show(activeStep - 1);
     renderQualitySteps("reviewing", activeStep, progress);
   }
 
@@ -1720,7 +1768,6 @@
     saveQualityState();
     setEditorQualityLocked(false);
     updateQualityReviewUI();
-    setTaskDetailsOpen(false);
   }
 
   function runQualityReview() {
@@ -1750,6 +1797,7 @@
     state.quality.status = "reviewing";
     state.quality.batch = isRecheck ? state.quality.batch + 1 : 1;
     state.quality.startedAt = Date.now();
+    reviewKey = "";
     state.quality.reviewWillComplete = isRecheck && counts.pending === 0;
     if (versionApi && version) {
       versionApi.update(project, version.id, {
@@ -1768,11 +1816,13 @@
     saveProjectPatch({ stage: "标书编制", stageDetail: "第 " + state.quality.batch + " 次智能检查中", progress: 88 });
     setEditorQualityLocked(true);
     updateQualityReviewUI();
+    setTaskDetailsOpen(true);
     one("#qualityReviewStatusCard").scrollIntoView({ behavior: "smooth", block: "start" });
     state.qualityFrame = window.requestAnimationFrame(runQualityReview);
   }
 
   function openQualityDetails() {
+    if (state.quality.status !== "reviewing") setReviewProcessVisible(false);
     const details = one("#qualityReviewStatusDetails");
     const toggle = one("#toggleQualityReviewDetails");
     details.removeAttribute("hidden");
@@ -1952,7 +2002,7 @@
     syncAiPanelTop();
     panel.classList.toggle("open", open);
     panel.setAttribute("aria-hidden", open ? "false" : "true");
-    one("#bidAiLauncher").classList.toggle("hidden", open);
+    one("#bidAiLauncher").classList.toggle("hidden", open || one(".bid-editor-shell").classList.contains("hidden"));
     document.body.classList.toggle("bid-ai-open", open && !panel.classList.contains("maximized"));
   }
 
@@ -3182,27 +3232,30 @@
     });
   }
 
-  const aiRunSteps = [
-    ["理解修改要求", "梳理要调整的内容和范围", 1600],
-    ["定位相关正文", "确定本次修改范围", 1800],
-    ["整理修改方案", "汇总修改范围、概述和要点供确认", 2400]
-  ];
-
-  function appendAiThinking() {
+  const aiStepDurations = [1600, 1800, 2400];
+  const chatFeeds = new WeakMap();
+  function appendAiThinking(request, reference, attachments = [], readOnly = false) {
     const message = appendAiMessage("");
     message.classList.add("bid-ai-thinking-message");
     one(".bid-ai-message-avatar + div", message).innerHTML =
       '<details class="bid-ai-thinking" open><summary><i class="bid-ai-thinking-indicator" aria-hidden="true"></i>' +
       '<strong class="bid-ai-thinking-title" aria-live="polite">思考中</strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary>' +
-      '<ol>' + aiRunSteps.map(function ([title, detail]) {
-        return '<li><i aria-hidden="true"></i><div><strong>' + title + '</strong><span>' + detail + '</span></div></li>';
-      }).join("") + '</ol></details>';
+      '<div class="ai-chat-feed"></div></details>';
+    const scope = reference?.location || (state.activeId === "technical" ? "技术标" : "商务标") + "正文";
+    const focus = request ? "「" + request.slice(0, 42) + (request.length > 42 ? "…" : "") + "」" : "本次上传的素材";
+    const steps = [
+      ["我先核对本次要求" + focus + "，确定处理范围。", attachments.length ? "整理 " + attachments.length + " 份附件与输入内容" : "提取本次要求"],
+      ["接下来对照" + scope + "，查看与要求有关的上下文。", reference ? "定位选中的原文" : "查找相关正文段落"],
+      [readOnly ? "我会结合找到的内容整理答复，保留现有正文。" : "我会先整理可供核对的内容，涉及正文修改时由你确认。", readOnly ? "归纳分析结果" : "整理处理建议"]
+    ];
+    const feed = window.BiddingAiProcess.create(one(".ai-chat-feed", message), steps, true);
+    chatFeeds.set(message, feed);
     return message;
   }
 
   function startAiRun(request, attachments, version, readOnly, reference) {
     const chat = state.aiChat;
-    const message = appendAiThinking();
+    const message = appendAiThinking(request, reference, attachments, readOnly);
     const pages = all(".bid-page-content", pagesRoot());
     chat.run = { chat: chat, request: request, attachments: attachments, guides: [], message: message, timer: 0, readOnly: readOnly, reference: reference,
       documentId: chat.documentId, versionId: version.id, activePage: state.activePage, lastScope: chat.lastScope,
@@ -3212,12 +3265,7 @@
   }
 
   function setAiRunStep(run, step) {
-    all("li", run.message).forEach(function (item, index) {
-      item.classList.toggle("active", index === step);
-      item.classList.toggle("done", index < step);
-      if (index === step) item.setAttribute("aria-current", "step");
-      else item.removeAttribute("aria-current");
-    });
+    chatFeeds.get(run.message).show(step);
   }
 
   function scheduleAiRun(run, step) {
@@ -3225,9 +3273,9 @@
     setAiRunStep(run, step);
     run.timer = window.setTimeout(function () {
       if (run.chat.run !== run) return;
-      if (step < aiRunSteps.length - 1) scheduleAiRun(run, step + 1);
+      if (step < aiStepDurations.length - 1) scheduleAiRun(run, step + 1);
       else finishAiRun(run);
-    }, aiRunSteps[step][2]);
+    }, aiStepDurations[step]);
   }
 
   function completeAiRunDisplay(run, stopped) {
@@ -3477,19 +3525,13 @@
     }];
   }
 
-  function finishAiThinkingRecord(message, stopped = false) {
+  function finishAiThinkingRecord(message, stopped = false, amended = false) {
     const details = one(".bid-ai-thinking", message);
-    details.open = false;
+    const feed = chatFeeds.get(message);
+    details.open = !feed.following;
     details.classList.add(stopped ? "stopped" : "complete");
-    one(".bid-ai-thinking-title", details).textContent = stopped ? "已停止生成" : "思考过程";
-    if (!stopped) setAiRunStep({ message: message }, aiRunSteps.length);
-    else {
-      const active = one("li.active", details);
-      if (active) {
-        active.classList.remove("active");
-        active.removeAttribute("aria-current");
-      }
-    }
+    one(".bid-ai-thinking-title", details).textContent = amended ? "已收到补充要求" : stopped ? "已停止生成" : "思考过程";
+    feed.finish(amended ? "将结合补充要求继续处理。" : stopped ? "本次执行已停止。" : "", stopped ? "stopped" : "success");
   }
 
   function aiExampleChapterBlocks() {
@@ -3503,7 +3545,7 @@
 
   function appendAiExampleTurn(request, guides = [], stopped = false, reference) {
     appendAiUserMessage(request, [], false, reference);
-    const thinking = appendAiThinking();
+    const thinking = appendAiThinking(request, reference);
     guides.forEach(function (guide) { appendAiUserMessage(guide, [], true); });
     if (stopped) setAiRunStep({ message: thinking }, 1);
     finishAiThinkingRecord(thinking, stopped);
@@ -3898,6 +3940,8 @@
     if (run) {
       if (request) run.guides.push(request);
       run.attachments.push(...attachments);
+      finishAiThinkingRecord(run.message, true, true);
+      run.message = appendAiThinking(request || run.request, run.reference, run.attachments, run.readOnly);
       scheduleAiRun(run, 0);
       return;
     }
@@ -4341,6 +4385,9 @@
       const trigger = event.target.closest("[data-quality-locate]");
       if (trigger) focusQualityIssue(trigger.getAttribute("data-quality-locate"), true);
     });
+    one("#toggleReviewFeed").addEventListener("click", function () {
+      setReviewProcessVisible(one("#qualityFeed").classList.contains("hidden"));
+    });
     one("#qualityFocusTitle").addEventListener("click", function () {
       if (state.focusedIssueId) focusQualityIssue(state.focusedIssueId);
     });
@@ -4457,6 +4504,10 @@
     });
 
     document.addEventListener("keydown", function (event) {
+      if (one(".bid-editor-shell").classList.contains("hidden")) {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") event.preventDefault();
+        return;
+      }
       if (event.key === "Escape" && !event.isComposing && state.aiSelectionRange &&
         (selectionBox.contains(event.target) || pagesRoot().contains(event.target))) {
         event.preventDefault();
@@ -4490,20 +4541,19 @@
   renderBidVersionContext();
   renderBidVersionHistory();
   syncAiPanelTop();
-  renderOutline();
-  renderDocument();
+  const generating = writingGenerationOwnsTaskCard() && state.writingGeneration.status === "generating";
+  if (!generating) revealWritingEditor();
   bindToolbar();
   bindAiPanelResize();
   bindEvents();
   updateQualityReviewUI();
-  setEditorQualityLocked(false);
-  if (state.writingGeneration.status === "generating" && state.quality.status === "idle") {
-    setEditorQualityLocked(true, "投标文件生成中");
+  setEditorQualityLocked(generating || state.quality.status === "reviewing", generating ? "投标文件生成中" : "");
+  if (generating) {
     setTaskDetailsOpen(true);
     if (Date.now() - Number(state.writingGeneration.startedAt || 0) >= writingGenerationDuration) finishWritingGeneration();
     else state.writingGenerationFrame = window.requestAnimationFrame(runWritingGeneration);
   } else if (state.quality.status === "reviewing") {
-    setEditorQualityLocked(true);
+    setTaskDetailsOpen(true);
     if (Date.now() - Number(state.quality.startedAt || 0) >= qualityReviewDuration) finishQualityReview();
     else state.qualityFrame = window.requestAnimationFrame(runQualityReview);
   }

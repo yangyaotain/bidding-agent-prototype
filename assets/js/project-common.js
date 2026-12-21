@@ -50,6 +50,10 @@
     const projectId = project.id || "项目编号生成中";
     const isParsing = isParsingProject(project);
     const currentRank = stageRank(project);
+    const archived = project.status === "archived";
+    const archiveAction = '<button type="button" class="workspace-archive-btn compact-btn ' +
+      (activeKey === "delivery" && !archived ? "primary-btn" : "secondary-btn") + '" data-project-action="' +
+      (archived ? "unarchive" : "archive") + '">' + window.BiddingArchive.content(archived) + '</button>';
     const tabHtml = tabs.map(function (tab, index) {
       const locked = index > currentRank;
       if (locked) return '<span class="workspace-tab locked" aria-disabled="true" title="完成前一阶段后自动解锁"><span>' + tab.label + '</span><i class="workspace-tab-lock">' + icon.wait + '</i></span>';
@@ -68,7 +72,7 @@
       '<section class="project-identity card">',
       '<div class="project-identity-main">',
       '<a class="project-back" href="projects.html">' + icon.back + '<span>返回项目列表</span></a>',
-      '<div class="project-title-line"><h1>' + (project.name || "项目信息识别中") + '</h1><span class="status-tag ' + (project.termination ? "gray" : project.status === "archived" ? "green" : "blue") + '">' + (project.termination ? "终止归档" : project.stage || "解析中") + '</span></div>',
+      '<div class="project-title-line"><h1>' + (project.name || "项目信息识别中") + '</h1><span class="status-tag ' + (archived ? "gray" : "blue") + '">' + (project.termination ? "终止归档" : archived ? "已交付归档" : project.stage || "解析中") + '</span></div>',
       '<div class="project-meta"><span>' + projectId + '</span><i></i><span>采购人：' + (project.purchaser || "待解析") + '</span><i></i><span>预算：' + budgetMarkup + '</span></div>',
       '</div>',
       '<div class="project-status-grid">',
@@ -77,7 +81,7 @@
       '<div class="project-status-item">' + icon.user + '<div><span>项目负责人</span><strong>' + (project.owner || "李明远") + '</strong><small>' + (project.opportunityId ? "机会转入时已确认" : "当前登录用户 · 可在解析后调整") + '</small></div></div>',
       '<div class="project-status-item">' + icon.file + '<div><span>AI 自动处理</span><strong>' + parseSummary + '</strong><small>' + (project.termination ? "保留终止前处理记录" : project.opportunityId ? "来源机会与文件信息可追溯" : isParsing ? "完成后自动进入解析结果" : "已完成解析、研判和知识匹配") + '</small></div></div>',
       '</div>',
-      '<nav class="workspace-tabs" aria-label="项目工作台页面">' + tabHtml + '</nav>',
+      '<nav class="workspace-tabs" aria-label="项目工作台页面">' + tabHtml + archiveAction + '</nav>',
       '</section>'
     ].join("");
   }
@@ -115,46 +119,18 @@
     const progress = Number(project.progress || 12);
     const fileCount = document.querySelectorAll("[data-project-file-row]").length;
     const attachmentCount = Math.max(0, fileCount - 1);
-    card.classList.remove("completed");
+    card.classList.remove("completed", "pending");
     card.classList.add("parsing");
     card.setAttribute("data-parse-state", "parsing");
 
     const statusIcon = document.getElementById("fileParseStatusIcon");
     if (statusIcon) statusIcon.innerHTML = icon.spinner;
     setNodeText("fileParseStatusTitle", "招标文件解析中");
-    setNodeText("fileParseStatusDescription", "当前执行第 3 / 6 步：OCR 与页码索引。任务在后台持续运行，您可以离开当前页面。");
+    setNodeText("fileParseStatusDescription", "正在读取文件清单，准备校验主文件与附件。");
     setStatusTag("fileParseStatusTag", "blue", "解析中 " + progress + "%");
 
-    card.querySelectorAll("[data-file-parse-step]").forEach(function (row) {
-      const step = Number(row.getAttribute("data-file-parse-step"));
-      const status = row.querySelector(".parse-step-status");
-      row.classList.toggle("current", step === 3);
-      if (!status) return;
-      if (step < 3) {
-        status.className = "status-tag green parse-step-status";
-        status.textContent = "已完成";
-      } else if (step === 3) {
-        status.className = "status-tag blue parse-step-status";
-        status.textContent = "进行中";
-      } else {
-        status.className = "status-tag gray parse-step-status";
-        status.textContent = "等待中";
-      }
-    });
-
-    const currentStepDescription = card.querySelector('[data-file-parse-step="3"] > div span');
-    if (currentStepDescription) currentStepDescription.textContent = "已处理 8 / 34 页，正在识别运维服务要求";
-    setNodeText("mainParseTaskDescription", "已完成 8 / 34 页，正在处理第 9 页");
-    setStatusTag("mainParseTaskStatus", "blue", "进行中");
-    setNodeText("attachmentParseTaskDescription", attachmentCount ? attachmentCount + " 份附件等待主文件解析后同步处理" : "未检测到独立附件");
-    setStatusTag("attachmentParseTaskStatus", "gray", attachmentCount ? "排队中" : "不适用");
-    setNodeText("resultParseTaskDescription", "等待文件结构解析完成");
-    setStatusTag("resultParseTaskStatus", "gray", "等待中");
-
-    const completeNote = document.getElementById("fileParseCompleteNote");
-    if (completeNote) completeNote.classList.add("hidden");
     setNodeText("projectFileCount", String(fileCount));
-    setNodeText("projectParsedPageCount", "8 / 34");
+    setNodeText("projectParsedPageCount", "0 / 34");
     setNodeText("projectRequirementCount", "待生成");
     setNodeText("projectLatestParseTime", "解析中");
     const fileSummary = document.getElementById("projectFileCount");
@@ -162,7 +138,7 @@
     const requirementSummary = document.getElementById("projectRequirementCount");
     const timeSummary = document.getElementById("projectLatestParseTime");
     if (fileSummary && fileSummary.nextElementSibling) fileSummary.nextElementSibling.textContent = attachmentCount ? "主文件 1、附件 " + attachmentCount + "，正在解析" : "主文件 1，正在解析";
-    if (pageSummary && pageSummary.nextElementSibling) pageSummary.nextElementSibling.textContent = "正在处理第 9 页";
+    if (pageSummary && pageSummary.nextElementSibling) pageSummary.nextElementSibling.textContent = "等待文件预处理完成";
     if (requirementSummary && requirementSummary.nextElementSibling) requirementSummary.nextElementSibling.textContent = "结构解析完成后统一生成";
     if (timeSummary && timeSummary.nextElementSibling) timeSummary.nextElementSibling.textContent = "后台持续执行，可离开页面";
 
@@ -178,17 +154,9 @@
     if (Number.isNaN(completedAt.getTime())) return;
     const pad = function (value) { return String(value).padStart(2, "0"); };
     const shortTime = pad(completedAt.getMonth() + 1) + "-" + pad(completedAt.getDate()) + " " + pad(completedAt.getHours()) + ":" + pad(completedAt.getMinutes());
-    const fullTime = completedAt.getFullYear() + "-" + shortTime;
     setNodeText("projectLatestParseTime", shortTime);
     const latestNode = document.getElementById("projectLatestParseTime");
     if (latestNode && latestNode.nextElementSibling) latestNode.nextElementSibling.textContent = "本次解析耗时" + (project.parseDurationText || "约 15 秒");
-    const completeNote = document.getElementById("fileParseCompleteNote");
-    if (completeNote) {
-      const value = completeNote.querySelector("strong");
-      const hint = completeNote.querySelector("small");
-      if (value) value.textContent = fullTime;
-      if (hint) hint.textContent = "解析耗时" + (project.parseDurationText || "约 15 秒") + " · AI 已生成完整解析结果";
-    }
   }
 
   function applyProjectState(activeKey, project) {
@@ -238,6 +206,7 @@
     const layer = document.getElementById(id);
     if (!layer) return;
     closeLayers();
+    window.BiddingDrawer.prepare(layer);
     layer.classList.add("open");
     layer.setAttribute("aria-hidden", "false");
     const backdrop = document.getElementById("prototypeBackdrop");
@@ -280,7 +249,7 @@
     if (!project.lifecycle?.length || project.lifecycle.length === 1 && project.termination) return;
     const history = document.createElement("details");
     history.className = "archive-history";
-    history.innerHTML = "<summary>终止与恢复记录</summary>";
+    history.innerHTML = "<summary>归档操作记录</summary>";
     project.lifecycle.slice().reverse().forEach(event => {
       const line = document.createElement("p");
       line.textContent = [event.action, event.stage, event.reason, event.note, event.user, new Date(event.at).toLocaleString("zh-CN")].filter(Boolean).join(" · ");
@@ -294,39 +263,12 @@
     const panel = document.createElement("section");
     panel.className = "card archive-banner";
     panel.innerHTML = '<div><strong>项目已终止归档</strong><p></p><p></p></div><div class="inline-actions">' +
-      '<a class="secondary-btn" href="ledger.html?fees=' + encodeURIComponent(project.id) + '"><span class="btn-icon">' + icon.file + '</span><span>维护费用</span></a>' +
-      '<button type="button" class="primary-btn"><span class="btn-icon">' + icon.back + '</span><span>恢复项目</span></button></div>';
+      '<a class="secondary-btn" href="ledger.html?fees=' + encodeURIComponent(project.id) + '"><span class="btn-icon">' + icon.file + '</span><span>维护费用</span></a></div>';
     const summary = panel.querySelectorAll("p");
     summary[0].textContent = [stop.reason, stop.stage + "（" + stop.progress + "%）", stop.user, new Date(stop.at).toLocaleString("zh-CN", { hour12: false })].join(" · ");
     summary[1].textContent = stop.note;
     renderLifecycle(panel.firstElementChild, project);
     root.append(panel);
-    const modal = document.createElement("section");
-    modal.id = "restoreProjectModal";
-    modal.className = "prototype-modal";
-    modal.setAttribute("aria-label", "恢复项目");
-    modal.setAttribute("aria-hidden", "true");
-    modal.innerHTML = '<header class="layer-head"><h3>恢复项目</h3><button class="layer-close" type="button" data-close-layer aria-label="关闭" title="关闭">×</button></header>' +
-      '<div class="layer-body"><div class="info-alert warning">' + icon.warning + '<div><strong></strong><span></span></div></div></div>' +
-      '<footer class="layer-footer"><button class="ghost-btn" type="button" data-close-layer><span class="btn-icon">' + icon.back + '</span><span>取消</span></button>' +
-      '<button class="primary-btn" type="button"><span class="btn-icon">' + icon.check + '</span><span>确认恢复</span></button></footer>';
-    document.body.append(modal);
-    panel.querySelector("button").onclick = function () {
-      const closed = window.BiddingProjectStore.deadlineState({ deadline: project.deadline }).key === "closed";
-      modal.querySelector("strong").textContent = "确认恢复“" + project.name + "”？";
-      modal.querySelector(".info-alert span").textContent = (closed ? "投标已截止，请先核对最新公告和截止时间。恢复项目不会延长投标期限。" : "") +
-        "项目将回到" + stop.stage + "阶段，保留原有资料和终止记录，恢复相应任务。";
-      openLayer(modal.id);
-    };
-    modal.querySelector(".primary-btn").onclick = function () {
-      try {
-        window.OpportunityStore?.refresh();
-        const active = window.BiddingProjectStore.restore(project.id, stop.at);
-        closeLayers();
-        window.showToast("项目已恢复");
-        window.location.href = window.BiddingProjectStore.entry(active) + "?id=" + encodeURIComponent(active.id) + "&restored=" + Date.now();
-      } catch (error) { window.showToast(error.message, "warning"); }
-    };
   }
 
   function archivedVersions(content, project, activeKey) {
@@ -388,7 +330,7 @@
     const content = document.querySelector(".workspace-content");
     if (activeKey === "files" || activeKey === "analysis") {
       const heading = content.querySelector(".content-heading p");
-      if (heading) heading.textContent = activeKey === "files" ? "查看归档时保留的招标文件及附件。" : "查看已完成的解析结果、投标事项及材料处理记录。";
+      if (heading) heading.textContent = activeKey === "files" ? "查看归档时保留的招标文件及附件。" : "查看已完成的解析结果、投标事项及补充记录。";
       if (activeKey === "files" && stopped && (project.termination.status === "parsing" || project.filesChanged)) {
         document.getElementById("fileParseStatusCard")?.classList.add("hidden");
         content.querySelectorAll(".file-parse-status").forEach(node => { node.className = "status-tag gray"; node.textContent = "解析未完成"; });

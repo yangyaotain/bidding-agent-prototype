@@ -120,6 +120,7 @@
     const layer = document.getElementById(id);
     if (!layer) return;
     document.getElementById("adminBackdrop").classList.remove("hidden");
+    window.BiddingDrawer.prepare(layer);
     layer.classList.add("open");
     layer.setAttribute("aria-hidden", "false");
     document.body.classList.add("admin-layer-open");

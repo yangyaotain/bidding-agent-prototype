@@ -75,7 +75,8 @@
   function knowledgeSummary() {
     const data = window.KnowledgePrototypeData || {};
     const keys = ["companyRecords", "certificates", "peopleRecords", "caseRecords", "solutionRecords", "businessRecords", "templateRecords", "chartRecords", "historyRecords"];
-    const rows = keys.reduce(function (all, key) { return all.concat(data[key] || []); }, []).filter(function (row) { return !row.deleted && row.lifecycleState !== "archived"; });
+    const pending = (data.assets || []).filter(function (row) { return row.category === "pending"; });
+    const rows = keys.reduce(function (all, key) { return all.concat(data[key] || []); }, pending).filter(function (row) { return !row.deleted && row.lifecycleState !== "archived"; });
     const profiles = data.peopleProfiles || [];
     let warnings = 0, expired = 0;
     rows.filter(function (row) { return row.parseStatus !== "processing"; }).forEach(function (row) {
@@ -296,6 +297,7 @@
       document.querySelector('[data-home-tab="' + next + '"]').focus();
     });
     window.addEventListener("storage", requestDataRefresh);
+    document.addEventListener("knowledge-record-changed", requestDataRefresh);
     window.addEventListener("pageshow", function (event) { if (event.persisted) requestDataRefresh(); });
     document.addEventListener("visibilitychange", function () { if (!document.hidden) requestDataRefresh(); });
     window.setInterval(function () { if (!document.hidden) render(false); }, 1000);

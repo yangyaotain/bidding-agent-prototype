@@ -6,6 +6,7 @@
   <title>招标文件 - 投标助手</title>
   <link rel="stylesheet" href="../assets/css/theme.css" />
   <link rel="stylesheet" href="../assets/css/layout.css" />
+  <link rel="stylesheet" href="../assets/css/ai-process.css" />
   <link rel="stylesheet" href="../assets/css/projects.css" />
 </head>
 <body class="app-page project-module-page" data-page="projects" data-project-section="files">
@@ -46,14 +47,9 @@
                 <div class="parse-step-row" data-file-parse-step="6"><span class="parse-step-index">6</span><div><strong>生成解析结果</strong><span>汇总项目数据并建立来源定位</span></div><span class="status-tag green parse-step-status">已完成</span></div>
               </div>
             </div>
-            <div>
-              <h3>任务进展</h3>
-              <div class="parse-task-list">
-                <div class="parse-task-row"><div><strong>主招标文件逐页识别</strong><span id="mainParseTaskDescription">34 页全部处理完成</span></div><span class="status-tag green" id="mainParseTaskStatus">已完成</span></div>
-                <div class="parse-task-row"><div><strong>独立附件识别</strong><span id="attachmentParseTaskDescription">4 份附件全部识别完成</span></div><span class="status-tag green" id="attachmentParseTaskStatus">已完成</span></div>
-                <div class="parse-task-row"><div><strong>项目信息与要求汇总</strong><span id="resultParseTaskDescription">已生成 8 项项目信息和 93 条要求</span></div><span class="status-tag green" id="resultParseTaskStatus">已完成</span></div>
-              </div>
-              <div class="parse-complete-note" id="fileParseCompleteNote"><span>完成时间</span><strong>2026-01-20 09:42</strong><small>AI 已完成解析、资格研判和投标事项整理</small></div>
+            <div class="ai-process-column">
+              <h3>AI 执行过程</h3>
+              <div class="ai-process-host" id="fileParseFeed"></div>
             </div>
           </div>
         </div>
@@ -105,10 +101,13 @@
 
   <script src="../assets/js/prototype-session.js"></script>
   <script src="../assets/js/common.js"></script>
+  <script src="../assets/js/ai-process.js"></script>
   <script src="../assets/js/project-data.js"></script>
   <script src="../assets/js/opportunity-store.js"></script>
   <script src="../assets/js/opportunity-project-bridge.js"></script>
   <script src="../assets/js/project-common.js"></script>
   <script src="../assets/js/project-detail.js"></script>
+  <script src="../assets/js/bid-versioning.js"></script>
+  <script src="../assets/js/projects.js"></script>
 </body>
 </html>

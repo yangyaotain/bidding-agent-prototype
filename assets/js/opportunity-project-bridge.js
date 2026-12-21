@@ -99,8 +99,6 @@
       button.querySelector("span").textContent = button.dataset.source;
     });
     text("#personMaterialFactor em", "人员及资格证明需补充真实材料");
-    text("#confirmGenerateModal .generate-summary-title", "生成本项目响应文件");
-    text("#confirmGenerateModal .generate-summary-description", "技术标 8 页、商务标 8 页，按当前项目采购要求建立响应关联。");
     text(".forecast-quick-list .green-text", "待补充材料");
     document.querySelectorAll(".score-impact-list em, .score-factor-list em").forEach(function (node) { node.textContent = "根据本项目要求核对相关证明材料"; });
     document.querySelectorAll(".readiness-factor-list em").forEach(function (node) { node.textContent = "根据本项目要求核对相关证明材料"; });
@@ -114,18 +112,24 @@
     const sample = template.cloneNode(true); list.querySelectorAll("[data-archive-shared]").forEach(function (node) { node.remove(); });
     project.files.forEach(function (file) { const node = sample.cloneNode(true); node.querySelector("strong").textContent = file.name; node.querySelector("small").textContent = file.size + ' · V' + (file.version || 1); const icon = node.querySelector(".file-type-icon"); if (icon) icon.outerHTML = window.BiddingFileIcons.markup(file.name); list.appendChild(node); });
     document.querySelectorAll("[data-knowledge-item] strong").forEach(function (node, i) { node.textContent = [project.name + '技术方案', project.name + '商务响应', project.name + '交付材料'][i % 3]; });
-    document.querySelectorAll(".delivery-package-files small").forEach(function (node) { node.textContent = "人工审核通过内容 · 共 8 页"; });
     document.querySelectorAll(".delivery-package-card footer > span").forEach(function (node) { node.textContent = "2 份文件 · 正式交付版本"; });
     document.querySelectorAll("[data-delivery-preview]").forEach(function (node) { node.dataset.previewSize = "—"; });
   }
   function prepare(section, project) {
     if (section === "files") prepareFiles(project);
+    const labels = document.querySelectorAll("[data-bid-pages]");
+    if (labels.length) {
+      const docs = project.workspaceProfile ? documents(project) : window.BidDocumentFlowData;
+      if (docs) {
+        const technical = docs.technical.pageCount;
+        const business = docs.business.pageCount;
+        const pages = { technical, business, total: technical + business };
+        labels.forEach(node => { node.textContent = String(pages[node.dataset.bidPages]); });
+      }
+    }
     if (!project.workspaceProfile) return;
     if (section === "analysis") prepareAnalysis(project);
     if (section === "delivery") prepareDelivery(project);
-    document.querySelectorAll(".workspace-content small, .workspace-content span, .workspace-content strong, .prototype-modal p, .prototype-modal small").forEach(function (node) {
-      if (!node.children.length) node.textContent = node.textContent.replace(/技术标 73 页/g, "技术标 8 页").replace(/商务标 23 页/g, "商务标 8 页").replace(/96 页/g, "16 页");
-    });
   }
   window.ProjectWorkspaceData = { prepare: prepare, source: source, analysis: analysis, documents: documents };
 })();

@@ -483,8 +483,35 @@
 }
 
 .project-list-actions {
-  gap: 6px;
+  gap: 5px;
   flex-wrap: nowrap;
+}
+
+.project-list-actions :is(.project-entry-btn, .project-row-action-btn) {
+  padding: 0 5px;
+  gap: 4px;
+}
+
+.workspace-tabs .workspace-archive-btn {
+  margin-left: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+#projectTableWrap {
+  overflow-x: auto;
+}
+
+#projectTableWrap .data-table {
+  min-width: 1130px;
+}
+
+#projectTableWrap :is(th, td) {
+  padding-inline: 9px;
+}
+
+#projectTableWrap :is(th, td):last-child {
+  width: 270px;
 }
 
 .file-table .row-actions {
@@ -1085,6 +1112,11 @@
 .parse-status-icon svg {
   width: 23px;
   height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .parse-status-card.parsing .parse-status-icon svg {

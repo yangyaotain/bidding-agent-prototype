@@ -6,8 +6,8 @@
   const rules = {
     satisfied: { label: "已满足", tone: "green", text: "有效证明已覆盖要求，或相关条款和承诺已经人工确认可以履行。" },
     ready: { label: "可响应", tone: "blue", text: "可依据招标要求和已有资料直接编写，无需补证或确认承诺。尚不代表已完成编制或获得满分。" },
-    missing: { label: "待补充", tone: "orange", text: "必要信息或有效证明不足，暂时无法判断。请在【处理】中补充并核验材料。" },
-    pending: { label: "待确认", tone: "orange", text: "报价、商务条款、技术参数或履约承诺需人工判断。请在【处理】中确认能否满足。" },
+    missing: { label: "待补充", tone: "orange", text: "必要信息或有效证明不足，暂时无法判断。请点击【补充】上传并核验材料。" },
+    pending: { label: "待确认", tone: "orange", text: "报价、商务条款、技术参数或履约承诺需人工判断。请点击【补充】确认能否满足。" },
     unmet: { label: "不满足", tone: "red", text: "已有明确依据证实无法满足要求。仅缺少材料时归为「待补充」。" }
   };
 
@@ -394,7 +394,7 @@
       materialButton.setAttribute("aria-haspopup", "dialog");
       const button = row.querySelector(".result-process-btn");
       button.classList.toggle("processed", !!record);
-      button.title = record ? "已保存处理，可继续补充" : "处理事项";
+      button.title = record ? "已有补充内容，可继续补充" : "补充材料与说明";
       button.setAttribute("aria-label", item.code + " " + button.title);
     }
     function position(source) {
@@ -546,11 +546,11 @@
         const expanded = newFiles.length ? newFiles.includes(file.source?.demoFileToken) : i === Math.max(0, priority);
         return materialCard(file, i, expanded);
       });
-      const empty = missing.length ? (status === "unmet" ? "暂无有效证明，请核对人工处理说明。" : "暂无可用材料，请点击【处理事项】补充。") : active.plan.empty;
+      const empty = missing.length ? (status === "unmet" ? "暂无有效证明，请核对补充说明。" : "暂无可用材料，请点击【补充材料与说明】上传附件。") : active.plan.empty;
       materialPanel.innerHTML = '<h4>AI响应建议</h4><p class="matter-detail-text">' + esc(advice) + '</p>' + gaps(active.result) +
         '<h4 class="matter-material-heading">响应材料<small>' + counts.filter(Boolean).join(" · ") + '</small></h4>' +
         (cards.join("") || '<div class="matter-empty-state">' + esc(empty) + '</div>') +
-        (record ? '<h4>人工处理说明</h4><p class="matter-detail-text">' + esc(record.note) + '</p><small>' + esc([record.user, record.at].filter(Boolean).join(" · ")) + '</small>' : "");
+        (record ? '<h4>补充说明</h4><p class="matter-detail-text">' + esc(record.note) + '</p><small>' + esc([record.user, record.at].filter(Boolean).join(" · ")) + '</small>' : "");
     }
 
     // Separate panels preserve the expanded cards and scroll positions while switching tabs.
@@ -726,7 +726,7 @@
       }
     });
     byId("saveResultProcess").addEventListener("click", () => {
-      if (!note.value.trim()) return toast("请填写处理说明", "warning", note);
+      if (!note.value.trim()) return toast("请填写补充说明", "warning", note);
       if (active.result.status === "missing" && decision.value !== "reject" && !draft.length && !records[active.code]?.files.length) {
         return toast("该事项缺少真实材料，请上传附件", "warning", ".result-process-upload");
       }
@@ -737,7 +737,7 @@
       try {
         save(active.code, record);
       } catch (error) {
-        toast(error.message || "处理未保存，请重试。", "warning", note);
+        toast(error.message || "补充内容未保存，请重试。", "warning", note);
         return;
       }
       const previous = new Set(active.result.manual.map(file => file.source?.demoFileToken));
@@ -753,7 +753,7 @@
       } else {
         window.projectPrototype.closeLayers();
       }
-      window.showTransientToast("处理已保存，当前满足情况为「" + rules[record.status].label + "」", "success");
+      window.showTransientToast("补充内容已保存，当前满足情况为「" + rules[record.status].label + "」", "success");
     });
 
     function metrics() {

@@ -73,10 +73,10 @@
 
   function metrics(config) {
     const result = [
-      ["在库资料", config.inStore, "默认展示当前可检索和使用的资料", "", icons.library],
+      ["在库资料", config.inStore, "包含已入库和解析中的资料", "", icons.library],
       ["已入库", config.stored, "资料信息已保存，可用于检索和投标编制", "green", icons.check],
-      ["解析中", config.processing, "文件正在上传、识别或结构化处理", "cyan", icons.scan],
-      ["已归档", config.archived, "已移出在库列表，可查看或永久删除", "", icons.archive]
+      ["解析中", config.processing, "后台正在识别资料并提取信息", "cyan", icons.scan],
+      ["已归档", config.archived, "可查看、取消归档或删除", "", icons.archive]
     ];
     if (config.hasValidity) result.splice(3, 0, ["有效期预警", config.validityAlerts, config.validityDetail, config.validityTone || "orange", icons.clock]);
     return result;
@@ -115,7 +115,7 @@
     const tabs = [["instore", "在库资料", config.inStore], ["stored", "已入库", config.stored], ["processing", "解析中", config.processing], ["archived", "已归档", config.archived]];
     if (config.hasValidity) tabs.splice(3, 0, ["validity-alert", "有效期预警", config.validityAlerts, config.validityTone || "orange"]);
     const headings = ["资料名称", "类型与标签", "AI 解析摘要", "资料状态", "有效期", "最近更新", "操作"];
-    const columns = ["20%", "14%", "19%", "12%", "13%", "10%", "12%"];
+    const columns = ["auto", "12%", "15%", "10%", "12%", "10%", "232px"];
     root.innerHTML = [
       '<div class="page-breadcrumb"><span>投标助手</span><span>/</span><a href="knowledge.html">知识库</a><span>/</span><strong>' + config.title + '</strong></div>',
       '<header class="knowledge-module-heading"><div><h1>' + config.title + '</h1><p>' + config.description + '</p></div><div class="knowledge-heading-actions">',

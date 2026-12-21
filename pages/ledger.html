@@ -130,7 +130,7 @@
     </section>
   </main>
 
-  <section class="prototype-modal wide ledger-result-modal" id="ledgerResultModal" aria-hidden="true" aria-labelledby="ledgerResultModalTitle">
+  <section class="prototype-modal wide ledger-result-modal" id="ledgerResultModal" data-drawer="960" data-drawer-min="680" aria-hidden="true" aria-labelledby="ledgerResultModalTitle">
     <header class="layer-head">
       <div><h3 id="ledgerResultModalTitle">维护递交与投标结果</h3><p id="ledgerResultModalSubtitle">核对实际递交情况，已递交项目可维护结果和得分。</p></div>
       <button class="layer-close" type="button" data-close-ledger-layer title="关闭" aria-label="关闭弹窗"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
@@ -180,8 +180,9 @@
           <input class="form-control" id="ledgerWinningAmount" type="number" min="0" step="0.01" placeholder="例如：856.80" />
         </div>
         <div class="form-field full">
-          <label for="ledgerResultSource">结果来源（结果公布后必填）</label>
-          <input class="form-control" id="ledgerResultSource" type="text" placeholder="例如：采购结果公告、评审得分表或采购人书面反馈" />
+          <label for="ledgerResultSource">结果来源</label>
+          <input class="form-control" id="ledgerResultSource" type="text" aria-describedby="ledgerSourceHint" placeholder="例如：采购结果公告、评审得分表或采购人书面反馈" />
+          <small class="field-hint" id="ledgerSourceHint">结果公布后必填</small>
         </div>
         <div class="form-field full">
           <label for="ledgerResultRemark">结果说明</label>
@@ -205,7 +206,7 @@
     </footer>
   </section>
 
-  <section class="prototype-modal wide ledger-fee-modal" id="ledgerFeeModal" aria-hidden="true" aria-labelledby="ledgerFeeModalTitle">
+  <section class="prototype-modal wide ledger-fee-modal" id="ledgerFeeModal" data-drawer="1200" data-drawer-min="800" aria-hidden="true" aria-labelledby="ledgerFeeModalTitle">
     <header class="layer-head">
       <div><h3 id="ledgerFeeModalTitle">维护招标费用</h3><p>人工维护费用金额、支付与保证金退回状态，项目费用状态将自动汇总。</p></div>
       <button class="layer-close" type="button" data-close-ledger-layer title="关闭" aria-label="关闭弹窗"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
@@ -340,7 +341,7 @@
     </footer>
   </section>
 
-  <section class="prototype-modal ledger-review-modal" id="ledgerReviewModal" aria-hidden="true" aria-labelledby="ledgerReviewModalTitle">
+  <section class="prototype-modal ledger-review-modal" id="ledgerReviewModal" data-drawer="960" data-drawer-min="720" aria-hidden="true" aria-labelledby="ledgerReviewModalTitle">
     <header class="layer-head">
       <div><h3 id="ledgerReviewModalTitle">项目复盘</h3><p>基于正式结果和评审反馈，总结得失并形成可跟进的改进事项。</p></div>
       <button class="layer-close" type="button" data-close-ledger-layer title="关闭" aria-label="关闭弹窗"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>

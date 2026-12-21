@@ -156,14 +156,18 @@
     if (!project || !terminated(project) || project.termination.at !== stoppedAt) throw new Error("项目状态已变化，请返回列表核对。");
     resumeTasks(id, project.termination);
     return save(id, { status: project.termination.status, archiveType: "", termination: null,
-      lifecycle: project.lifecycle.concat(eventFor(project, "恢复项目")) }, true);
+      lifecycle: project.lifecycle.concat(eventFor(project, "取消归档")) }, true);
   }
   function save(id, patch, restoring) {
     const current = get(id);
     if (!current) throw new Error("项目不存在或已移除，请返回项目列表。");
-    if (terminated(current) && !restoring) throw new Error("项目已终止归档，请先恢复项目。");
+    if (terminated(current) && !restoring) throw new Error("项目已终止归档，请先取消归档。");
     const next = normalize(Object.assign({}, current, copy(patch || {}), { id: id, updatedAt: new Date().toISOString() }));
     if (next.status !== "archived") next.archiveType = "";
+    if (current.status !== next.status && !restoring && !terminated(next) && (next.status === "archived" || current.status === "archived")) {
+      const entry = eventFor(current, next.status === "archived" ? "交付归档" : "取消归档");
+      next.lifecycle = (current.lifecycle || []).concat(entry);
+    }
     if (patch && patch.filesChanged) {
       if (/编制|生成|审核|交付/.test(current.stage)) next.hasBidWork = true;
       Object.assign(next, { stage: "解析结果", status: "ongoing", stageDetail: "文件变更，待重新解析", progress: 38 });

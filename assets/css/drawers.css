@@ -1,0 +1,300 @@
+/* 仅由 BiddingDrawer 初始化的弹层使用，保留模块原有的遮罩层级。 */
+.drawer-panel {
+  --drawer-label: 120px;
+  --drawer-inset: 24px;
+}
+body .drawer-panel[data-drawer][aria-hidden] {
+  position: fixed;
+  inset: 0 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  container: drawer / inline-size;
+  max-width: 90vw;
+  height: 100vh;
+  max-height: none;
+  overflow: hidden;
+  background: #fff;
+  border: 0;
+  border-radius: 0;
+  box-shadow: -12px 0 40px rgba(15, 35, 58, .16);
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(100%);
+  transition: transform .2s ease, opacity .18s ease, visibility .2s;
+  animation: none;
+}
+
+body .drawer-panel[data-drawer][aria-hidden].open {
+  visibility: visible;
+  opacity: 1;
+  transform: translateX(0);
+  transition: none;
+  animation: drawer-enter .2s ease-out;
+}
+
+@keyframes drawer-enter {
+  from { opacity: 0; transform: translateX(100%); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* 详情切换到编辑时，只显示当前抽屉。 */
+body:has(.drawer-panel.open) .drawer-panel[data-drawer]:not(.open) { transition: none; }
+body:has(.drawer-panel.open) { overflow: hidden; }
+.drawer-panel[aria-hidden] [hidden] { display: none !important; }
+.drawer-panel > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.drawer-panel[data-drawer] :is(.layer-head, .knowledge-layer-head, .admin-layer-head) {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 68px;
+  padding: 16px var(--drawer-inset);
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+}
+.drawer-panel :is(.layer-head, .knowledge-layer-head, .admin-layer-head) > div { min-width: 0; }
+.drawer-panel[data-drawer] :is(.layer-head, .knowledge-layer-head, .admin-layer-head) h3 {
+  margin: 0;
+  font-size: var(--font-size-modal-title);
+  line-height: 1.45;
+  font-weight: 700;
+  color: var(--heading);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.drawer-panel[data-drawer] :is(.layer-head, .knowledge-layer-head, .admin-layer-head) p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: var(--font-size-secondary);
+  line-height: 1.6;
+}
+.drawer-panel[data-drawer] :is(.layer-close, .knowledge-layer-close, .admin-layer-close) {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  transition: color .16s, background .16s, border-color .16s;
+}
+.drawer-panel[data-drawer] :is(.layer-close, .knowledge-layer-close, .admin-layer-close):hover {
+  color: var(--primary);
+  background: var(--primary-soft);
+  border-color: var(--primary-border);
+}
+.drawer-panel[data-drawer] :is(.layer-body, .knowledge-layer-body, .admin-layer-body) {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  padding: 22px var(--drawer-inset);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.drawer-panel[data-drawer] :is(.layer-footer, .knowledge-layer-footer, .admin-layer-footer) {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-height: 68px;
+  padding: 13px var(--drawer-inset);
+  border-top: 1px solid var(--line);
+  background: #fbfcfe;
+}
+.drawer-panel :is(.layer-footer, .knowledge-layer-footer, .admin-layer-footer) button { white-space: nowrap; }
+.drawer-panel[data-drawer] :is(.layer-footer, .knowledge-layer-footer, .admin-layer-footer) > :is(.primary-btn, .ghost-btn, .secondary-btn),
+.drawer-panel .ledger-detail-actions > button {
+  min-height: 40px;
+  border-radius: 10px;
+  font-size: var(--font-size-control);
+}
+
+.drawer-resizer {
+  position: absolute;
+  z-index: 5;
+  inset: 0 auto 0 0;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.drawer-resizer::before, .drawer-resizer::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  background: var(--border);
+  transition: background .16s;
+}
+.drawer-resizer::before { top: 0; bottom: 0; width: 1px; }
+.drawer-resizer::after { top: calc(50% - 22px); width: 4px; height: 44px; border-radius: 0 4px 4px 0; }
+.drawer-resizer:is(:hover, :focus-visible)::before,
+.drawer-resizing .drawer-resizer::before { width: 2px; background: var(--primary); }
+.drawer-resizer:is(:hover, :focus-visible)::after,
+.drawer-resizing .drawer-resizer::after { background: var(--primary); }
+.drawer-resizing, .drawer-resizing * { cursor: col-resize !important; user-select: none; }
+
+/* 标签和控件共享首行，说明、错误及附件清单对齐控件。 */
+.drawer-panel[data-drawer] :is(.form-grid, .submission-fields, .op-form-grid, .knowledge-form-grid, .admin-form-grid) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px 20px;
+}
+.drawer-panel[data-drawer] :is(.form-field, .op-field, .knowledge-form-field, .admin-form-field, .knowledge-current-file) {
+  display: grid;
+  grid-template-columns: var(--drawer-label) minmax(0, 1fr);
+  align-items: start;
+  column-gap: 14px;
+  row-gap: 0;
+  min-width: 0;
+}
+.drawer-panel :is(.form-field, .op-field, .knowledge-form-field, .admin-form-field, .knowledge-current-file) > :first-child {
+  grid-column: 1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-height: 40px;
+  margin: 0;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: var(--font-size-control);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.drawer-panel :is(.form-field, .op-field, .knowledge-form-field, .admin-form-field, .knowledge-current-file) > :not(:first-child) {
+  grid-column: 2;
+  min-width: 0;
+}
+.drawer-panel :is(.form-field, .op-field, .knowledge-form-field, .admin-form-field) > :first-child > em,
+.drawer-panel .op-rule-required {
+  order: -1;
+  color: var(--red);
+  font-style: normal;
+  margin: 0 4px 0 0;
+}
+.drawer-panel[data-drawer] :is(.form-control, .form-select, .form-textarea, .knowledge-control, .admin-control),
+.drawer-panel .op-field :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  border-radius: 12px;
+  font-size: var(--font-size-control);
+}
+.drawer-panel[data-drawer] :is(.form-field, .knowledge-form-field, .admin-form-field, .op-field) > :is(input:not([type=file]), select),
+.drawer-panel .op-source-password input { height: 40px; }
+.drawer-panel :is(.admin-form-field, .op-field, .knowledge-form-field) > small {
+  margin-top: 5px;
+  font-size: var(--font-size-secondary);
+  line-height: 1.5;
+}
+.drawer-panel .admin-field-error:empty { display: none; }
+.drawer-panel .form-field .field-hint { font-size: var(--font-size-secondary); }
+.drawer-panel .form-field > .inline-feedback,
+.drawer-panel .knowledge-form-field > .inline-feedback { margin-top: 6px; }
+.drawer-panel .admin-enable-option { margin: 18px 0 0 calc(var(--drawer-label) + 14px); }
+.drawer-panel .op-form-grid { --drawer-label: 144px; }
+.drawer-panel .op-rule-fields { --drawer-label: 180px; }
+.drawer-panel .op-rule-caption > label { display: inline-flex; align-items: center; }
+.drawer-panel .op-rule-caption .op-rule-help { flex: none; }
+.drawer-panel .op-source-login .op-help.wide { margin-left: calc(var(--drawer-label) + 14px); }
+.drawer-panel .op-source-login .op-field > div:has(.status-tag) { align-self: center; }
+.drawer-panel .op-modal-summary > strong,
+.drawer-panel .op-file > div > strong,
+.drawer-panel .knowledge-upload-zone > strong,
+.drawer-panel .matter-detail-identity > strong {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.drawer-panel .matter-detail-identity { flex-wrap: nowrap; }
+.drawer-panel .matter-detail-identity > span { flex: none; }
+.drawer-panel .result-process-field { margin-top: 18px; }
+.drawer-panel .result-process-field > .matter-uploads:not(:first-child) { grid-column: 1 / -1; }
+.drawer-panel .result-process-field > .result-process-upload { display: grid; margin: 0; }
+.drawer-panel .matter-readonly strong,
+.drawer-panel .matter-uploads header strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.drawer-panel :is(.knowledge-detail-grid, .archive-fact-grid) > div {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+.drawer-panel :is(.knowledge-detail-grid, .archive-fact-grid) > div > span {
+  text-align: right;
+  white-space: nowrap;
+  font-size: var(--font-size-control);
+}
+.drawer-panel :is(.knowledge-detail-grid, .archive-fact-grid) > div > strong,
+.drawer-panel .knowledge-detail-grid .knowledge-detail-file { min-width: 0; margin-top: 0; }
+.drawer-panel .knowledge-detail-grid { grid-template-columns: minmax(0, 1fr); }
+.drawer-panel .knowledge-detail-grid > .knowledge-detail-source { align-items: center; }
+.drawer-panel .knowledge-person-file-cell { min-width: 0; }
+.drawer-panel .knowledge-import-table { table-layout: fixed; min-width: 0; }
+.drawer-panel .knowledge-import-table :is(th, td) { padding: 12px 8px; }
+.drawer-panel[data-drawer] .knowledge-current-file.full { grid-column: 1 / -1; align-items: center; }
+.drawer-panel .knowledge-batch-file-list:empty { display: none; }
+.drawer-panel .knowledge-detail-grid > div:not(.knowledge-detail-full) > strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.drawer-panel.ledger-result-modal,
+.drawer-panel.ledger-review-modal,
+.drawer-panel.ledger-fee-modal { --drawer-label: 140px; }
+.drawer-panel .ledger-fee-form { grid-template-columns: minmax(0, 1fr); }
+.drawer-panel .ledger-fee-editor-head > div:first-child { min-width: 0; }
+.drawer-panel .ledger-fee-editor-head h4 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawer-panel .ledger-fee-editor-actions { flex: none; }
+.drawer-panel .ledger-review-action-row > * { min-width: 0; }
+.drawer-panel .ledger-upload-field button { flex: none; }
+
+/* 按抽屉的可用宽度切换列数，浏览器窗口保持不变时也能适配。 */
+@container drawer (min-width: 740px) {
+  .drawer-panel[data-drawer] :is(.op-rule-fields, .ledger-result-form, .ledger-review-form) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container drawer (min-width: 840px) {
+  .drawer-panel[data-drawer] .submission-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+  .drawer-panel .knowledge-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container drawer (min-width: 1120px) {
+  .drawer-panel[data-drawer] :is(.ledger-fee-basic-grid, .ledger-fee-payment-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container drawer (max-width: 940px) {
+  .drawer-panel .ledger-fee-workspace { grid-template-columns: minmax(0, 1fr); }
+  .drawer-panel .ledger-fee-sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
+  .drawer-panel .ledger-fee-tab-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container drawer (max-width: 780px) {
+  .drawer-panel .ledger-review-score-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .drawer-panel :is(.ledger-review-action-row, .ledger-review-action-head) {
+    grid-template-columns: minmax(0, 1fr) 98px 142px 76px 56px;
+  }
+  .drawer-panel .archive-fact-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@container drawer (max-width: 739px) {
+  .drawer-panel .op-rule-fields > :is([data-rule-field="max"], [data-rule-field="lookback"]) { padding-top: 0; border-top: 0; }
+}
+@container drawer (max-width: 640px) {
+  .drawer-panel > * { --drawer-inset: 18px; }
+}

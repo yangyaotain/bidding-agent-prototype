@@ -46,27 +46,27 @@
   function returnDeliveryForRevision() {
     const reason = (one("#deliveryReturnReason").value || "").trim();
     if (!reason) {
-      toast("请填写退回原因", "warning", one("#deliveryReturnReason"));
+      toast(archiveCompleted ? "请填写取消归档原因" : "请填写退回原因", "warning", one("#deliveryReturnReason"));
       one("#deliveryReturnReason").focus();
       return;
     }
     bidVersions = versionApi.load(currentProject);
     const latestProject = window.BiddingProjectStore.get(currentProject.id);
     const version = selectedDeliveryVersion();
-    if (!latestProject || window.BiddingProjectStore.terminated(latestProject) || latestProject.stage !== "交付归档" || !version || version.id !== returnVersionId || versionApi.forkReason(currentProject)) { toast("交付状态已变化，请返回项目查看最新版本", "warning"); return; }
+    if (!latestProject || (latestProject.status === "archived") !== archiveCompleted || window.BiddingProjectStore.terminated(latestProject) || latestProject.stage !== "交付归档" || !version || version.id !== returnVersionId || versionApi.forkReason(currentProject)) { toast("交付状态已变化，请返回项目查看最新版本", "warning"); return; }
     const documents = currentProject.workspaceProfile ? window.ProjectWorkspaceData.documents(currentProject) : window.BidDocumentFlowData;
     versionApi.ensureSnapshots(currentProject, documents);
     if (archiveCompleted) {
       try { upsertLedgerRecord(true); }
-      catch (error) { toast("原归档记录保存失败，暂无法退回修改", "warning"); return; }
+      catch (error) { toast("原归档记录保存失败，暂无法取消归档", "warning"); return; }
     }
     const snapshots = {};
     ["technical", "business"].forEach(function (id) { snapshots[id] = versionApi.loadSnapshot(currentProject, version.id, id) || documents[id].pages.map(function (page) { return page.html; }); });
     const result = versionApi.startRevision(currentProject, version.id, reason, "delivery", snapshots);
-    if (!result.saved) { toast("退回修改失败，请重试", "warning"); return; }
+    if (!result.saved) { toast(archiveCompleted ? "取消归档失败，请重试" : "退回修改失败，请重试", "warning"); return; }
     const next = window.BiddingProjectStore.get(currentProject.id);
     if (window.projectPrototype) window.projectPrototype.closeLayers();
-    toast("已从交付归档退回标书编制");
+    toast(archiveCompleted ? "项目已取消归档，返回标书编制" : "已从交付归档退回标书编制");
     window.setTimeout(function () {
       window.location.href = "project-writing.html?id=" + encodeURIComponent(next.id || "BID-202601-001");
     }, 300);
@@ -574,7 +574,7 @@
     bidVersions = versionApi.load(currentProject);
     const latestProject = window.BiddingProjectStore.get(currentProject.id);
     const candidate = selectedDeliveryVersion();
-    if (!latestProject || window.BiddingProjectStore.terminated(latestProject) || latestProject.stage !== "交付归档" || !candidate || candidate.id !== versionApi.getDraftBase(currentProject, bidVersions) || candidate.id !== confirmVersionId || candidate.review.status !== "approved" || candidate.check.status !== "passed" || candidate.archiveStatus === "archived") {
+    if (!latestProject || latestProject.status === "archived" || latestProject.stage !== "交付归档" || !candidate || candidate.id !== versionApi.getDraftBase(currentProject, bidVersions) || candidate.id !== confirmVersionId || candidate.review.status !== "approved" || candidate.check.status !== "passed" || candidate.archiveStatus === "archived") {
       toast("请先完成本次版本的智能检查和人工质量审核", "warning"); return;
     }
     if (previousSubmission !== submissionKey(existingLedger())) {
@@ -624,20 +624,31 @@
       ledgerState.className = "status-tag green";
       ledgerState.textContent = "已归档";
     }
-    const archiveButton = one("#confirmDeliveryArchive");
-    if (archiveButton) {
-      archiveButton.disabled = true;
-      one("span:last-child", archiveButton).textContent = "已完成归档";
+    one("#returnDeliveryRevision").classList.add("hidden");
+  }
+
+  function openRevision() {
+    const version = selectedDeliveryVersion();
+    returnVersionId = version?.id || "";
+    const modal = one("#deliveryReturnRevisionModal");
+    const reason = one("#deliveryReturnReason");
+    reason.value = "";
+    if (archiveCompleted) {
+      modal.setAttribute("aria-label", "取消归档");
+      one("h3", modal).textContent = "取消归档";
+      one(".layer-head p", modal).textContent = currentProject.name + " · " + (version?.number || "正式交付版本");
+      one(".delivery-return-reason-field span", modal).textContent = "取消归档原因";
+      reason.placeholder = "请填写重新修订标书的原因";
+      one(".info-alert strong", modal).textContent = "项目将返回标书编制，沿用原版本号，修改后须重新检查和审核。";
+      one(".info-alert span", modal).textContent = "历史交付文件、递交记录、投标结果、费用和已入库知识均保留。再次交付时追加新的归档批次。";
+      one("#confirmDeliveryReturnRevision", modal).innerHTML = '<span class="btn-icon">' + window.BiddingArchive.icon(true) + '</span><span>确认取消归档</span>';
     }
-    const returnButton = one("#returnDeliveryRevision");
-    if (returnButton) {
-      returnButton.disabled = false;
-      returnButton.classList.remove("hidden");
-    }
+    window.projectPrototype.openLayer(modal.id);
+    window.setTimeout(function () { reason.focus(); }, 80);
   }
 
   function init() {
-    if (!one("#confirmDeliveryArchive")) return;
+    if (!one("#deliveryArchiveConfirmModal")) return;
     {
       ["downloadWordPackage", "downloadPdfPackage"].forEach(function (id) {
         const link = one("#" + id); link.removeAttribute("href"); link.removeAttribute("download");
@@ -654,15 +665,7 @@
     });
     const counts = renderKnowledgeState();
     if (archiveCompleted) renderArchiveCompletion(counts);
-    const returnButton = one("#returnDeliveryRevision");
-    {
-      returnButton.addEventListener("click", function () {
-        returnVersionId = (selectedDeliveryVersion() || {}).id || "";
-        one("#deliveryReturnReason").value = "";
-        if (window.projectPrototype) window.projectPrototype.openLayer("deliveryReturnRevisionModal");
-        window.setTimeout(function () { one("#deliveryReturnReason").focus(); }, 80);
-      });
-    }
+    one("#returnDeliveryRevision").addEventListener("click", openRevision);
     one("#confirmDeliveryReturnRevision").addEventListener("click", returnDeliveryForRevision);
     const archiveVersionList = one("#deliveryVersionArchiveList");
     if (archiveVersionList) {
@@ -734,7 +737,16 @@
         if (menu) menu.removeAttribute("open");
       });
     });
-    one("#confirmDeliveryArchive").addEventListener("click", openArchiveConfirm);
+    window.projectPrototype.openDeliveryAction = function (action) {
+      if (action === "archive" && !archiveCompleted) openArchiveConfirm();
+      else if (action === "unarchive" && archiveCompleted) openRevision();
+      else toast("项目归档状态已变化，请核对后重新操作", "warning");
+    };
+    const entryAction = window.location.hash.slice(1);
+    if (["archive", "unarchive"].includes(entryAction)) {
+      window.history.replaceState(window.history.state, "", window.location.href.split("#")[0]);
+      window.projectPrototype.openDeliveryAction(entryAction);
+    }
     one("#submitDeliveryArchive").addEventListener("click", completeDeliveryArchive);
   }
 

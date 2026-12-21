@@ -266,12 +266,13 @@
     const next = (rule.lastRun || Date.now()) + rule.hours * 3600000;
     return ui.collectingSource === "all" ? "正在采集" : next <= Date.now() ? "等待采集" : store.stamp(next);
   }
-  function modal(title, description, body, submitLabel, onSubmit, customFooter, appearance) {
+  function modal(title, description, body, submitLabel, onSubmit, customFooter, { appearance, drawerWidth } = {}) {
     hideRuleHelp();
     activeAction = null;
     activeSourceEdit = null;
     modalTrigger = document.activeElement;
     one("#opportunityLayers").innerHTML = '<section class="prototype-modal' + (appearance ? ' ' + appearance : '') + '" id="opModal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="opModalTitle"><form id="opModalForm"><header class="layer-head"><div><h3 id="opModalTitle">' + esc(title) + '</h3>' + (description ? '<p>' + esc(description) + '</p>' : '') + '</div><button class="layer-close" type="button" data-close-layer title="关闭弹窗" aria-label="关闭弹窗">' + svg("close") + '</button></header><div class="layer-body"><div class="op-feedback" id="opFeedback" role="alert" tabindex="-1" hidden></div>' + body + '</div><footer class="layer-footer" id="opModalFooter">' + (customFooter || button("取消", "close", "", "ghost-btn", "close") + (submitLabel ? '<button class="primary-btn" type="submit"><span class="btn-icon">' + svg("check") + '</span><span>' + esc(submitLabel) + '</span></button>' : button("关闭", "close", "", "primary-btn", "check"))) + '</footer></form></section>';
+    if (drawerWidth) one("#opModal").dataset.drawer = drawerWidth;
     window.projectPrototype.openLayer("opModal");
     const form = one("#opModalForm");
     form.addEventListener("submit", function (event) { event.preventDefault(); if (onSubmit) guard(function () { onSubmit(new FormData(form), form, event.submitter); }); });
@@ -430,7 +431,7 @@
     return true;
   }
   function taskOpen(title, context, labels, appearance) {
-    modal(title, "", '<div id="opTaskContent">' + context + taskProgress(labels, 0) + '</div>', "", null, '<span class="op-task-footer-note">关闭后继续执行</span>' + button("关闭", "close", "", "ghost-btn", "close"), "op-task-modal " + (appearance || ""));
+    modal(title, "", '<div id="opTaskContent">' + context + taskProgress(labels, 0) + '</div>', "", null, '<span class="op-task-footer-note">关闭后继续执行</span>' + button("关闭", "close", "", "ghost-btn", "close"), { appearance: "op-task-modal " + (appearance || "") });
     return { layer: one("#opModal"), context: context };
   }
   function taskCloseButton() { return button("关闭", "close", "", "primary-btn", "close"); }
@@ -558,7 +559,7 @@
   function ruleFieldCaption(spec, editing) {
     const label = esc(ruleFieldLabel(spec));
     const required = editing && spec.required ? '<span class="op-rule-required" aria-hidden="true"> *</span>' : '';
-    const text = editing ? '<label for="opRuleField-' + spec.key + '">' + label + required + '</label>' : '<span>' + label + '</span>';
+    const text = editing ? '<label for="opRuleField-' + spec.key + '">' + required + label + '</label>' : '<span>' + label + '</span>';
     return '<span class="op-rule-caption">' + text + (spec.help ? '<button type="button" class="op-rule-help" data-rule-help="' + spec.key + '" title="查看' + esc(spec.label) + '说明" aria-label="' + esc(spec.label) + '说明">' + svg("info") + '</button>' : '') + '</span>';
   }
   function hideRuleHelp() {
@@ -642,8 +643,9 @@
       const updated = store.saveRule(values, rule.revision);
       const businessChanged = store.ruleBasis(rule) !== store.ruleBasis(updated);
       close(); render(); toast(updated.revision === rule.revision ? "规则未发生变化。" : businessChanged ? "筛选要求已保存，已确认的机会需重新确认是否投标。" : "配置已保存，原初评和投标决定保留。");
-    });
+    }, null, { drawerWidth: 800 });
     const form = one("#opModalForm");
+    form.parentElement.addEventListener("drawerresize", function () { resizeRuleFields(form); });
     resizeRuleFields(form);
     window.setTimeout(function () { if (one("#opModalForm") === form) resizeRuleFields(form); }, 0);
     form.addEventListener("input", function (event) { if (event.target.dataset.ruleGrow !== undefined) resizeRuleTextarea(event.target); });
@@ -1125,14 +1127,14 @@
     const owners = ["李明远", "周晓雯", "王子谦", "陈思远", "赵嘉怡"];
     const selectedOwner = draft ? draft.owner : (window.AppCurrentUser || {}).name || "";
     const currentOwner = owners.includes(selectedOwner) ? selectedOwner : "";
-    modal("转入投标项目", "确认项目负责人及主招标文件，创建后进入现有招标文件解析流程。", '<div class="op-modal-summary"><strong>' + esc(item.name) + '</strong><br/>' + esc(item.purchaser + " · " + item.package) + " · " + moneyMarkup(item.amount, "inline") + '<br/>投标截止：' + esc(item.deadline || "公告未明确") + '</div><div class="op-form-grid"><label class="op-field wide"><span>项目负责人 *</span><select name="owner" required>' + option("", "请选择项目负责人", !owners.includes(currentOwner)) + owners.map(function (name) { return option(name, name, name === currentOwner); }).join("") + '</select></label><label class="op-field wide"><span>补传主文件及附件</span><input type="file" id="opTransferUpload" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.zip,.rar"/><small>主招标文件须为 PDF / Word。</small></label><div class="wide" id="opTransferFiles"></div><p class="op-help wide" id="opTransferFileFeedback" aria-live="polite" hidden></p>' + '<div id="opTransferTiming" class="op-assessment op-warning wide"' + (checks.length ? '' : ' hidden') + '>' + checks.map(esc).join("；") + '</div>' + '<p class="op-help wide">公告信息、确认记录和初评分将与项目关联；正式文件解析后重新进行资格及响应研判。</p></div>', "确认转入投标项目", function (data) {
+    modal("转入投标项目", "确认项目负责人及主招标文件，创建后进入现有招标文件解析流程。", '<div class="op-modal-summary"><strong title="' + esc(item.name) + '">' + esc(item.name) + '</strong>' + esc(item.purchaser + " · " + item.package) + " · " + moneyMarkup(item.amount, "inline") + '<br/>投标截止：' + esc(item.deadline || "公告未明确") + '</div><div class="op-form-grid"><label class="op-field wide"><span><em>*</em>项目负责人</span><select name="owner" required>' + option("", "请选择项目负责人", !owners.includes(currentOwner)) + owners.map(function (name) { return option(name, name, name === currentOwner); }).join("") + '</select></label><label class="op-field wide"><span>补传主文件及附件</span><input type="file" id="opTransferUpload" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.zip,.rar"/><small>主招标文件须为 PDF / Word。</small></label><div class="wide" id="opTransferFiles"></div><p class="op-help wide" id="opTransferFileFeedback" aria-live="polite" hidden></p>' + '<div id="opTransferTiming" class="op-assessment op-warning wide"' + (checks.length ? '' : ' hidden') + '>' + checks.map(esc).join("；") + '</div>' + '<p class="op-help wide">公告信息、确认记录和初评分将与项目关联；正式文件解析后重新进行资格及响应研判。</p></div>', "确认转入投标项目", function (data) {
       if (!checkActionContext()) return;
       const files = ui.files.filter(function (file) { return file.selected !== false; });
       const project = store.transfer(id, data.get("owner"), files, expected);
       store.updateProject(project.id, { sourceReturnUrl: isDetail ? "opportunity-detail.html" + location.search : detailUrl(id) });
       transferDraft = null;
       close(false); location.href = "project-files.html?id=" + encodeURIComponent(project.id);
-    });
+    }, null, { drawerWidth: 800 });
     activeAction = { type: "transfer", id: id, expected: expected, timingKey: store.status(item).key, filesBaseline: store.copy(item.files) };
     renderTransferFiles();
     if (draft) {
@@ -1166,7 +1168,7 @@
     const main = selected.find(function (file) { return file.main && /\.(pdf|doc|docx)$/i.test(file.name); });
     const reason = !ui.files.length ? "尚无主招标文件，请补传 PDF / Word 文件。" : !ui.files.some(function (file) { return /\.(pdf|doc|docx)$/i.test(file.name); }) ? "当前清单不含 PDF / Word 主招标文件，请补传。" : "请选择一份 PDF / Word 文件作为主招标文件。";
     const summary = main ? "已选主招标文件：" + main.name + "；附件 " + Math.max(0, selected.length - 1) + " 份。" : reason;
-    one("#opTransferFiles").innerHTML = '<div class="op-assessment op-transfer-summary' + (main ? "" : " op-warning") + '" role="status">' + esc(summary) + "</div>" + ui.files.map(function (file, index) { return '<div class="op-file"><input type="checkbox" data-file-index="' + index + '" aria-label="带入' + esc(file.name) + '"' + (file.selected !== false ? " checked" : "") + "/>" + fileIcon(file.name) + '<div><strong>' + esc(file.name) + "</strong><small>" + esc(file.size + " · " + (file.kind === "demo" ? "公开附件" : "本次补传")) + "</small></div>" + (/\.(pdf|doc|docx)$/i.test(file.name) ? '<label class="op-help op-main-file-label"><input type="radio" name="opMainFile" data-file-index="' + index + '"' + (file.main ? " checked" : "") + "/>主招标文件</label>" : "") + "</div>"; }).join("");
+    one("#opTransferFiles").innerHTML = '<div class="op-assessment op-transfer-summary' + (main ? "" : " op-warning") + '" role="status">' + esc(summary) + "</div>" + ui.files.map(function (file, index) { return '<div class="op-file"><input type="checkbox" data-file-index="' + index + '" aria-label="带入' + esc(file.name) + '"' + (file.selected !== false ? " checked" : "") + "/>" + fileIcon(file.name) + '<div><strong title="' + esc(file.name) + '">' + esc(file.name) + "</strong><small>" + esc(file.size + " · " + (file.kind === "demo" ? "公开附件" : "本次补传")) + "</small></div>" + (/\.(pdf|doc|docx)$/i.test(file.name) ? '<label class="op-help op-main-file-label"><input type="radio" name="opMainFile" data-file-index="' + index + '"' + (file.main ? " checked" : "") + "/>主招标文件</label>" : "") + "</div>"; }).join("");
     const submit = one('#opModalForm button[type="submit"]');
     submit.disabled = !main || Boolean(activeAction && activeAction.invalid);
     submit.title = activeAction && activeAction.invalid ? "请先查看最新内容" : main ? "确认文件及负责人后转入投标项目" : reason;
@@ -1224,7 +1226,7 @@
       close(); render();
       if (result.needsCheck) verifySource(result.source.id);
       else toast("来源信息已保存，原检查结果和采集记录保留。");
-    }, button("取消", "close", "", "ghost-btn", "close") + '<button type="submit" class="primary-btn"><span class="btn-icon">' + svg("check") + '</span><span id="opSourceSaveText">保存</span></button>');
+    }, button("取消", "close", "", "ghost-btn", "close") + '<button type="submit" class="primary-btn"><span class="btn-icon">' + svg("check") + '</span><span id="opSourceSaveText">保存</span></button>', { drawerWidth: 680 });
     activeSourceEdit = { id: id, source: source };
     if (retained && retained.loginPassword) one("#opSourceLoginPassword").value = retained.loginPassword;
     bindSourceLoginForm(source, id);
@@ -1269,25 +1271,42 @@
     ui.busy = true; ui.collectingSource = sourceId || "all"; ui.scheduledCollecting = Boolean(scheduled);
     if (!isDetail && ui.tab === "sources") renderSources();
     const task = scheduled ? null : taskOpen(source ? "立即采集" : "全部采集", taskContext(fields), labels);
+    let feed;
+    if (task) {
+      taskPaint(task, '<div class="ai-process-host" id="collectionFeed"></div>');
+      feed = window.BiddingAiProcess.create(one("#collectionFeed"), [
+        ["我先读取 " + available + " 个可采集来源的公告，按项目和标段识别重复信息。", "读取公告并比对历史记录"],
+        ["我会按当前筛选规则核对业务方向、地区和预算，再对照资格要求查找企业材料。", "筛选公告并执行初评"],
+        ["我会分别统计新增、更新、去重和筛除的公告。", "汇总本次采集记录"]
+      ]);
+    }
     function progress() {
-      if (task) taskPaint(task, taskProgress(labels, step));
+      if (task) feed.show(step);
       else collectionProgress("计划采集中 · " + labels[step], true);
     }
     let step = 0;
     function tick() {
       progress();
       step += 1;
-      if (step < labels.length) ui.timer = window.setTimeout(tick, 650);
+      const delay = scheduled ? 650 : 1750;
+      if (step < labels.length) ui.timer = window.setTimeout(tick, delay);
       else ui.timer = window.setTimeout(function () {
         let result;
         try { result = store.collect(sourceId, scheduled ? [store.get().rules[0].id] : null, execution); }
         catch (error) {
           ui.busy = false; ui.collectingSource = ""; ui.scheduledCollecting = false; collectionProgress("", false);
-          if (task && taskIsOpen(task)) close();
-          finishCollectionView();
-          toast("采集未完成：" + error.message, "warning");
+          if (task && taskIsOpen(task)) {
+            feed.finish("采集未完成，" + error.message, "error");
+            one("#opModalFooter").innerHTML = taskCloseButton();
+            syncOpportunityView();
+          } else {
+            feed?.dispose();
+            finishCollectionView();
+            toast("采集未完成：" + error.message, "warning");
+          }
           return;
         }
+        feed?.dispose();
         ui.busy = false; ui.collectingSource = ""; ui.scheduledCollecting = false; collectionProgress("", false);
         if (task && taskIsOpen(task)) close();
         finishCollectionView();
@@ -1295,7 +1314,7 @@
         const incomplete = failedCount > 0;
         const skipped = (result.skippedSources || []).map(function (entry) { return entry.name + "（" + entry.reason + "）"; });
         toast((incomplete ? failedCount === result.rows.length ? "本次采集失败，请在采集记录查看原因。" : "采集已结束，" + failedCount + " 个网站采集失败，请在采集记录查看原因。" : "采集完成。") + (skipped.length ? "已跳过：" + skipped.join("、") + "。" : ""), incomplete || skipped.length ? "warning" : "success");
-      }, 650);
+      }, delay);
     }
     tick();
   }
@@ -1310,7 +1329,27 @@
     if (!item) { toast("机会记录已变化，请返回机会列表查看。", "warning"); return; }
     if (item.projectId) { toast("该机会已转项目，请查看关联项目。", "warning"); return; }
     modal("重新初评", item.name, '<p>依据当前公告 V' + item.revision + ' 和规则 V' + store.get().rules[0].revision + ' 保存新的初评结果，原结果及处理记录保留。</p>' + (item.review === "approved" ? '<p class="op-help">投标判断依据发生实质变化时才需重新确认，无变化则保留原确认结果。</p>' : ''), "确认重新初评", function () {
-      store.reassess(id); const current = store.find(id); close(); render(); toast(current.review === "approved" ? current.recheck ? "初评结果已更新，请重新确认是否投标。" : "初评结果已更新，原确认结果保留。" : "初评结果已更新。");
+      const expected = store.actionContext(id);
+      ui.busy = true;
+      const task = taskOpen("重新初评", taskContext([["项目", item.name]]), ["读取公告"]);
+      taskPaint(task, '<div id="reassessFeed"></div>');
+      window.BiddingAiProcess.brief(one("#reassessFeed"), [
+        ["我会按公告 V" + item.revision + " 与规则 V" + store.get().rules[0].revision + " 重新核对参与条件。", "核对预算、地区和投标准备时间"],
+        ["接下来逐项核对资格要求，检查材料的适用范围和有效期。", "匹配在库证明材料"],
+        ["我会保留上次初评记录，并核对影响投标决定的依据是否发生变化。", "汇总五项得分并对比初评依据"]
+      ], function () {
+        ui.busy = false;
+        if (taskIsOpen(task)) close();
+        try {
+          store.refresh();
+          const changed = store.contextMessage(id, expected);
+          if (changed) throw new Error(changed);
+          store.reassess(id);
+          const current = store.find(id);
+          toast(current.review === "approved" ? current.recheck ? "初评结果已更新，请重新确认是否投标。" : "初评结果已更新，原确认结果保留。" : "初评结果已更新。");
+        } catch (error) { toast("初评未完成：" + error.message, "warning"); }
+        finishCollectionView();
+      });
     });
   }
   function verifySource(id) {
@@ -1355,7 +1394,7 @@
         close(); render(); toast(error.message, "warning"); return;
       }
       close(); render(); toast("来源网站已删除。", "success");
-    }, footer, "op-source-delete-modal");
+    }, footer, { appearance: "op-source-delete-modal" });
   }
   function toggle(kind, id) {
     if (!isAdmin || ui.busy) return;
@@ -1437,7 +1476,7 @@
       if (event.key === "Escape" && activeAction) { close(); return; }
       const layer = one("#opModal.open");
       if (!layer || event.key !== "Tab") return;
-      const nodes = Array.from(layer.querySelectorAll("button:not(:disabled), input:not(:disabled), select, textarea, a[href]")).filter(function (node) { return !node.closest("[hidden]"); });
+      const nodes = Array.from(layer.querySelectorAll("button:not(:disabled), input:not(:disabled), select, textarea, a[href], .drawer-resizer")).filter(function (node) { return !node.closest("[hidden]"); });
       const first = nodes[0]; const last = nodes[nodes.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
@@ -1449,7 +1488,6 @@
     lastTimingSignature = opportunityTimingSignature();
     window.setInterval(tickOpportunityTiming, 1000);
     document.addEventListener("visibilitychange", function () { if (!document.hidden) tickOpportunityTiming(); });
-    window.addEventListener("resize", function () { const form = one("#opModalForm"); if (form) resizeRuleFields(form); });
     window.addEventListener("storage", function (event) { if (event.key === store.key || (store.storage && store.storage.matchesKey(event.key, store.key))) { guard(function () { store.refresh(); if (activeAction && one("#opModal.open")) checkActionContext(); else if (!one(".prototype-modal.open") && !ui.busy) render(); }); toast(activeAction && activeAction.invalid ? "机会内容已变化，请查看弹窗中的提示。" : "其他页面更新了机会数据，已同步最新记录。"); } });
     window.addEventListener("pageshow", function (event) { if (event.persisted) guard(function () { store.refresh(); render(); }); });
   }
