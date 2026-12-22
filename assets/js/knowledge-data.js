@@ -1279,6 +1279,7 @@
   });
 
   const defaults = {
+    removedAttributeOptions: {},
     attributeOptions: {
       company: ["主体资格", "企业介绍", "银行账户", "财务资料", "信用税务"],
       certificates: ["体系认证", "行业资质", "企业认定"],
@@ -1309,6 +1310,7 @@
   const knowledge = window.KnowledgePrototypeData = window.BiddingDemoSession.bindModel("knowledge:v1", defaults);
   knowledge.attributeOptions ||= defaults.attributeOptions;
   knowledge.attributeOptions.position ||= [];
+  knowledge.removedAttributeOptions ||= {};
   knowledge.supportsValidity = supportsValidity;
   knowledge.clearValidity = clearValidity;
   const session = window.BiddingDemoSession;
@@ -1371,6 +1373,7 @@
     });
     knowledge.categories = latest.categories;
     if (latest.attributeOptions) knowledge.attributeOptions = latest.attributeOptions;
+    knowledge.removedAttributeOptions = latest.removedAttributeOptions || {};
     if (JSON.stringify(knowledge.peopleProfiles) !== JSON.stringify(latest.peopleProfiles)) {
       const profiles = new Map(knowledge.peopleProfiles.map(function (profile) { return [profile.id, profile]; }));
       knowledge.peopleProfiles = latest.peopleProfiles.map(function (profile) {
@@ -1455,15 +1458,18 @@
     document.dispatchEvent(new CustomEvent("knowledge-record-changed", { detail: { action: "parsed", records: finished } }));
   }
 
-  // 选项在同一轮演示中独立保留。归档仍占用，删除后才释放，待识别不是资料类型。
+  // 按分类记住已删除的选项，避免保存或换页时从历史记录重新补回。
+  knowledge.optionRemoved = (key, name) => !!knowledge.removedAttributeOptions[key]?.includes(name);
   knowledge.rolesOf = profile => profile?.bidRoles || (profile?.bidRole ? [profile.bidRole] : []);
   knowledge.usedOptions = function (key, queryOnly = false) {
     const found = new Set();
-    const add = value => { if (value && value !== "待识别") found.add(value); };
+    const add = (value, scope = key) => {
+      if (value && value !== "待识别" && !knowledge.optionRemoved(scope, value)) found.add(value);
+    };
     if (key === "all" || collections[key]) {
       for (const category of key === "all" ? Object.keys(collections) : [key]) {
         knowledge.assetCollection(category).forEach(item => {
-          if (!item.deleted && item.category === category) add(item.type);
+          if (!item.deleted && item.category === category) add(item.type, category);
         });
       }
     } else {
@@ -1472,7 +1478,7 @@
         if (!people.has(p.id)) return;
         if (key === "department" || key === "position") add(p[key]);
         if (key === "role") {
-          knowledge.rolesOf(p).forEach(add);
+          knowledge.rolesOf(p).forEach(role => add(role));
           if (!queryOnly) {
             p.experiences.filter(x => !x.deleted).forEach(x => add(x.role));
             p.referencesList.forEach(x => add(x.role));
@@ -1486,6 +1492,15 @@
     return [...found];
   };
   knowledge.optionsFor = key => [...new Set([...(knowledge.attributeOptions[key] || []), ...knowledge.usedOptions(key)])];
+  knowledge.applyOptionChanges = function ({ key, additions, removals }) {
+    if (!additions.length && !removals.length) return;
+    const removed = new Set(knowledge.removedAttributeOptions[key]);
+    removals.forEach(name => removed.add(name));
+    additions.forEach(name => removed.delete(name));
+    knowledge.removedAttributeOptions[key] = [...removed];
+    knowledge.attributeOptions[key] = [...new Set([...knowledge.optionsFor(key), ...additions])]
+      .filter(name => !removed.has(name));
+  };
   function rememberOptions() {
     Object.keys(knowledge.attributeOptions).forEach(key => { knowledge.attributeOptions[key] = knowledge.optionsFor(key); });
   }

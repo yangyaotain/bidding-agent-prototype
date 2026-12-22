@@ -51,12 +51,14 @@
   }
 
   // 下拉搜索与表单值分开，输入关键词不会提交未选中的文本。
-  function picker(input, key, initial, { query = false, multiple = false, review = false, changed } = {}) {
+  function picker(input, key, initial, { query = false, multiple = false, review = false, draft, changed } = {}) {
     const label = names[key] || "资料类型";
-    const additions = new Set(), removals = new Set();
+    const additions = new Set(draft?.additions), removals = new Set(draft?.removals);
     let selected = Array.isArray(initial) ? initial.slice() : initial ? [initial] : [];
+    const original = new Set(selected);
     const options = () => query ? data.usedOptions(key, true) :
-      [...new Set([...data.optionsFor(key), ...additions, ...selected])].filter(name => !removals.has(name));
+      [...new Set([...data.optionsFor(key), ...additions, ...selected.filter(name => !data.optionRemoved(key, name))])]
+        .filter(name => !removals.has(name));
     const all = "全部" + label;
     input.readOnly = true;
     input.placeholder = query ? all : "请选择" + label;
@@ -88,7 +90,7 @@
           const name = field.value.trim();
           removals.delete(name);
           additions.add(name);
-          choose(name);
+          if (!selected.includes(name)) choose(name);
         });
       const field = box.querySelector("input");
       function validate() {
@@ -107,15 +109,11 @@
       field.focus();
     }
     function remove(name) {
-      dialog("删除" + label, "保存当前编辑后生效。", `确认删除“${esc(name)}”吗？`, "确认删除", true, box => {
-        if (data.usedOptions(key).includes(name)) {
-          box.querySelector(".knowledge-layer-body").textContent = "该选项已被使用，无法删除。";
-          box.querySelector("[data-ok]").disabled = true;
-          return false;
-        }
+      const note = review ? "确认导入该人员后生效。" : "保存当前编辑后生效。";
+      dialog("删除" + label, note, `确认删除“${esc(name)}”吗？已有记录将保留原值。`, "确认删除", true, () => {
         additions.delete(name);
         removals.add(name);
-        selected = selected.filter(x => x !== name);
+        if (!original.has(name)) selected = selected.filter(x => x !== name);
         sync(true);
       });
     }
@@ -137,21 +135,26 @@
         maxHeight: Math.min(350, (above ? rect.top : innerHeight - rect.bottom) - 14) + "px" });
       const search = panel.querySelector("input"), list = panel.querySelector(".kb-choices");
       function render() {
-        const used = new Set(data.usedOptions(key));
-        const values = options().filter(x => normalize(x).includes(normalize(search.value)));
+        const available = options();
+        const values = available.filter(x => normalize(x).includes(normalize(search.value)));
         if (query && !search.value) values.unshift("");
         list.innerHTML = values.map((name, index) => {
           const active = name ? selected.includes(name) : !selected.length;
-          const canRemove = !query && !review && !used.has(name);
           return `<div class="kb-choice${active ? ' selected' : ''}"><button type="button" data-pick="${index}" aria-pressed="${active}">
-            <span>${esc(name || all)}</span>${active ? check : ""}${query ? "" : `<small>${used.has(name) ? "使用中" : "未使用"}</small>`}</button>
-            ${canRemove ? `<button type="button" data-remove="${index}" title="删除${esc(name)}" aria-label="删除${esc(name)}">${trash}</button>` : ""}</div>`;
+            <span>${esc(name || all)}</span>${active ? check : ""}</button>
+            ${query ? "" : `<button type="button" data-remove="${index}" title="删除${esc(name)}" aria-label="删除${esc(name)}">${trash}</button>`}</div>`;
         }).join("") || '<p>暂无匹配选项</p>';
+        // 原有多选值可以单独取消，不再作为候选项供新记录选择。
+        const retained = multiple && !query ? selected.filter(name => !available.includes(name)) : [];
+        if (retained.length) {
+          const tags = retained.map((name, i) => `<button type="button" data-unselect="${i}" aria-label="取消选择${esc(name)}">${esc(name)}${cross}</button>`);
+          list.innerHTML = `<div class="kb-tags kb-retained">${tags.join("")}</div>` + list.innerHTML;
+        }
         list.onclick = event => {
           const b = event.target.closest("button");
           if (!b) return;
           if (b.hasAttribute("data-remove")) return remove(values[b.dataset.remove]);
-          const name = values[b.dataset.pick];
+          const name = b.hasAttribute("data-unselect") ? retained[b.dataset.unselect] : values[b.dataset.pick];
           choose(name);
           if (!multiple || !name) { dismiss(); input.focus({ preventScroll: true }); }
           else { render(); search.focus({ preventScroll: true }); }
@@ -184,11 +187,8 @@
         sync(false);
         if (popup?.anchor === input) dismiss();
       },
-      commit() {
-        const used = data.usedOptions(key);
-        data.attributeOptions[key] = [...new Set([...data.optionsFor(key), ...additions])]
-          .filter(x => !removals.has(x) || used.includes(x));
-      }
+      changes: () => ({ key, additions: [...additions], removals: [...removals] }),
+      commit() { data.applyOptionChanges(this.changes()); }
     };
   }
 
@@ -215,9 +215,10 @@
       const value = source[key[0].toLowerCase() + key.slice(1)];
       get(key).value = value === "待补充" ? "" : value ?? "";
     }
-    const department = picker(get("Department"), "department", source.department, { review });
-    const position = picker(get("Position"), "position", source.position, { review });
-    const roles = picker(get("Roles"), "role", data.rolesOf(source), { multiple: true, review });
+    const config = key => ({ review, draft: source.optionChanges?.find(change => change.key === key) });
+    const department = picker(get("Department"), "department", source.department, config("department"));
+    const position = picker(get("Position"), "position", source.position, config("position"));
+    const roles = picker(get("Roles"), "role", data.rolesOf(source), { multiple: true, ...config("role") });
     const tagBox = get("Ability"), tagInput = tagBox.querySelector("input");
     tagBox.removeAttribute("id");
     tagInput.id = prefix + "Ability";
@@ -272,6 +273,7 @@
           education: val("Education"), years: val("Years") ? Number(val("Years")) : "", phone: val("Phone"),
           email: val("Email"), coreAbilities: tags.slice(), summary: val("Summary") };
       },
+      changes: () => [department.changes(), position.changes(), roles.changes()],
       commit() { department.commit(); position.commit(); roles.commit(); }
     };
   }
@@ -280,7 +282,7 @@
     const box = dialog("核对人员信息", "核对后返回名单，确认导入时统一保存。", '<div class="knowledge-form-grid"></div>', "确认修改", false, () => {
       const fields = editor.read();
       if (!fields) return false;
-      done(fields);
+      done({ ...fields, optionChanges: editor.changes() });
     });
     box.classList.add("kb-review");
     editor = personForm(box.querySelector(".knowledge-form-grid"), row, true);

@@ -207,6 +207,7 @@
         if (row.action === "skip") { counts.skip++; return; }
         if (people) {
           const person = row.action === "replace" ? data.peopleRecords.find(p => p.id === target.id) : null;
+          row.optionChanges?.forEach(data.applyOptionChanges);
           changed.push(data.savePerson(row, person, true));
         } else {
           const p = profiles.find(profile => profile.id === row.personId);

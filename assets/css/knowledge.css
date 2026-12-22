@@ -34,6 +34,7 @@
 }
 .kb-options input.knowledge-control { height: 34px; flex: none; border-radius: 8px; }
 .kb-choices { overflow: auto; overscroll-behavior: contain; }
+.kb-retained { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px; border-bottom: 1px solid var(--line); }
 .kb-choices p { margin: 12px; text-align: center; color: var(--muted); }
 .kb-choice, .kb-options button, .kb-tags button { display: flex; align-items: center; gap: 6px; }
 .kb-options button, .kb-tags button {
@@ -49,8 +50,23 @@
 .kb-choice.selected { color: var(--primary-dark); background: var(--primary-soft); font-weight: 600; }
 .kb-choice button[data-pick] { flex: 1; min-width: 0; padding: 8px 10px; min-height: 40px; text-align: left; }
 .kb-choice button[data-pick] > span:first-child { flex: 1; overflow-wrap: anywhere; }
-.kb-choice small { white-space: nowrap; color: var(--muted); font-size: var(--font-size-secondary); font-weight: 400; }
-.kb-choice button[data-remove] { padding: 9px 10px 9px 0; color: var(--red); }
+.kb-choice button[data-remove] {
+  flex: 0 0 32px;
+  height: 32px;
+  margin-right: 4px;
+  justify-content: center;
+  border-radius: 7px;
+  color: var(--red);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .16s ease, background .16s ease;
+}
+.kb-choice:hover button[data-remove],
+.kb-choice button[data-remove]:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.kb-choice button[data-remove]:is(:hover, :focus-visible) { background: #fee2e2; }
 .kb-options button.kb-add { flex: none; justify-content: center; min-height: 38px; border-top: 1px solid var(--line); color: var(--primary); font-weight: 600; }
 .kb-options .btn-icon, .kb-tags .btn-icon { flex: 0 0 15px; width: 15px; height: 15px; }
 .kb-options button.kb-add:hover, .kb-tags button:hover { background: var(--primary-soft); }
