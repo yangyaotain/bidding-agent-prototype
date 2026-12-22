@@ -67,20 +67,12 @@
           <label class="knowledge-search">
             <span class="visually-hidden">搜索人员档案</span>
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-            <input id="peopleSearch" type="search" placeholder="搜索姓名、角色、能力、证书或项目经历" autocomplete="off" />
+            <input id="peopleSearch" type="search" placeholder="搜索姓名、岗位、能力、证书或项目经历" autocomplete="off" />
           </label>
           <div class="knowledge-filter-group">
-            <select class="knowledge-select" id="peopleRoleFilter" aria-label="按专业角色筛选">
-              <option value="all">全部专业角色</option>
-              <option value="项目经理">项目经理</option>
-              <option value="技术负责人">技术负责人</option>
-              <option value="安全工程师">安全工程师</option>
-              <option value="运维负责人">运维负责人</option>
-              <option value="实施经理">实施经理</option>
-              <option value="网络工程师">网络工程师</option>
-              <option value="商务负责人">商务负责人</option>
-              <option value="开发运维工程师">开发运维工程师</option>
-            </select>
+            <input class="knowledge-select" id="peopleDepartmentFilter" aria-label="按所属部门筛选" readonly />
+            <input class="knowledge-select" id="peoplePositionFilter" aria-label="按岗位名称筛选" readonly />
+            <input class="knowledge-select" id="peopleRoleFilter" aria-label="按投标角色筛选" readonly />
             <button class="ghost-btn compact-btn" id="resetPeopleFilters" type="button">
               <span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M20 20v-6h-6"/><path d="M19 9a8 8 0 0 0-13.5-3L4 10M5 15a8 8 0 0 0 13.5 3L20 14"/></svg></span>
               <span>重置</span>
@@ -101,7 +93,7 @@
         <div class="knowledge-empty hidden" id="peopleEmptyState">
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6"/></svg>
           <strong>没有找到符合条件的人员档案</strong>
-          <span>可以调整关键词或专业角色。</span>
+          <span>可以调整关键词、所属部门、岗位名称或投标角色。</span>
         </div>
         <footer class="knowledge-panel-footer">
           <span id="peopleResultCount">当前展示 7 条在库档案 · 人员档案共 8 项</span>
@@ -119,7 +111,9 @@
   <script src="../assets/js/common.js"></script>
   <script src="../assets/js/ai-process.js"></script>
   <script src="../assets/js/knowledge-data.js?v=20260717-3"></script>
+  <script src="../assets/vendor/jszip/jszip.min.js"></script>
   <script src="../assets/js/knowledge-person-import.js"></script>
+  <script src="../assets/js/knowledge-fields.js"></script>
   <script src="../assets/js/knowledge-common.js?v=20260717-3"></script>
   <script src="../assets/js/knowledge.js?v=20260717-3"></script>
 </body>

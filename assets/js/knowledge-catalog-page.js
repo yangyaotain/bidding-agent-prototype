@@ -24,49 +24,41 @@
     company: {
       title: "企业基础资料", description: "上传企业主体、银行账户、财务、信用税务和标准介绍资料，由 AI 自动提取名称、标签、摘要和关键信息。",
       count: 8, inStore: 7, stored: 6, processing: 1, archived: 1, hasValidity: true, validityAlerts: 2, validityDetail: "2 项固定有效期资料临期",
-      types: ["主体资格", "企业介绍", "银行账户", "财务资料", "信用税务"],
       search: "搜索资料名称、类型、摘要或标签", empty: "没有找到符合条件的企业基础资料", pages: 1
     },
     certificates: {
       title: "企业资质证照", description: "上传行业资质、体系认证和企业认定资料，由 AI 自动提取证书编号、发证机构和有效期限等信息。",
       count: 9, inStore: 8, stored: 7, processing: 1, archived: 1, hasValidity: true, validityAlerts: 4, validityDetail: "3 项临期 · 1 项已过期", validityTone: "red",
-      types: ["体系认证", "行业资质", "企业认定"],
       search: "搜索证照名称、类型、摘要或标签", empty: "没有找到符合条件的企业资质证照", pages: 1
     },
     cases: {
       title: "业绩案例", description: "按合同签订时间查找业绩。选择近 3 年或近 5 年时，从所填的投标截止日倒推，未填写时按今天计算。",
       count: 6, inStore: 5, stored: 3, processing: 2, archived: 1,
-      types: ["信息系统运维", "数字化运营", "系统集成", "云平台运维", "软件开发", "安全服务"],
       search: "搜索案例名称、类型、摘要或标签", empty: "没有找到符合条件的业绩案例", pages: 1
     },
     solutions: {
       title: "产品与技术方案", description: "上传产品、技术、实施、运维和安全方案，AI 自动形成可检索的主题、标签与内容摘要。",
       count: 6, inStore: 5, stored: 3, processing: 2, archived: 1,
-      types: ["产品方案", "技术方案", "运维服务", "安全整改", "容灾备份", "数据迁移", "安全保障", "应急响应"],
       search: "搜索方案名称、类型、摘要或标签", empty: "没有找到符合条件的产品与技术方案", pages: 1
     },
     business: {
       title: "商务素材", description: "上传服务、保密、廉洁、售后和履约材料，AI 自动提取承诺主题、关键条款和使用提示。",
       count: 6, inStore: 5, stored: 4, processing: 1, archived: 1,
-      types: ["售后承诺", "保密承诺", "廉洁承诺", "履约承诺", "数据合规"],
       search: "搜索素材名称、类型、摘要或标签", empty: "没有找到符合条件的商务素材", pages: 1
     },
     templates: {
       title: "模板与格式", description: "上传偏离表、人员模板、承诺函和封面目录等文件，AI 自动识别模板类型、格式和适用内容。",
       count: 8, inStore: 7, stored: 7, processing: 0, archived: 1,
-      types: ["偏离表", "人员模板", "承诺函", "封面目录", "投标函", "报价表", "核验清单"],
       search: "搜索模板名称、类型、摘要或标签", empty: "没有找到符合条件的模板与格式", pages: 1
     },
     charts: {
       title: "图表素材", description: "上传架构图、流程图、拓扑图和组织架构图，AI 自动识别图表主题、结构和源文件格式。",
       count: 5, inStore: 4, stored: 4, processing: 0, archived: 1,
-      types: ["架构图", "流程图", "拓扑图", "组织架构图"],
       search: "搜索图表名称、类型、摘要或标签", empty: "没有找到符合条件的图表素材", pages: 1
     },
     history: {
       title: "历史标书", description: "上传既往项目的技术标、商务标和最终交付附件，AI 自动识别项目类型、文件组成和投标时间。",
       count: 4, inStore: 3, stored: 3, processing: 0, archived: 1,
-      types: ["运维服务", "云平台运维", "数字化平台", "系统集成"],
       search: "搜索标书名称、项目类型、摘要或标签", empty: "没有找到符合条件的历史标书", pages: 1
     }
   };
@@ -88,10 +80,6 @@
 
   function tabHtml(tab, index) {
     return '<button class="knowledge-tab' + (index === 0 ? ' active' : '') + (tab[0] === 'validity-alert' ? tab[3] === 'red' ? ' danger-attention' : ' attention' : '') + '" type="button" role="tab" aria-selected="' + (index === 0 ? 'true' : 'false') + '" data-knowledge-tab="' + tab[0] + '">' + tab[1] + '<b>' + tab[2] + '</b></button>';
-  }
-
-  function typeOptions(config) {
-    return '<option value="all">全部类型</option>' + config.types.map(function (type) { return '<option value="' + type + '">' + type + '</option>'; }).join("");
   }
 
   function pageButtons(count) {
@@ -136,7 +124,7 @@
       '<section class="knowledge-shell card"><aside class="knowledge-sidebar" id="knowledgeSidebar"></aside><div class="knowledge-main">',
       '<div class="knowledge-tabs" role="tablist" aria-label="' + config.title + '资料状态筛选">' + tabs.map(tabHtml).join("") + '</div>',
       '<div class="knowledge-toolbar"><label class="knowledge-search"><span class="visually-hidden">搜索' + config.title + '</span>' + icons.search + '<input id="catalogSearch" type="search" placeholder="' + config.search + '" autocomplete="off"/></label>',
-      '<div class="knowledge-filter-group">' + dateFilter + '<select class="knowledge-select" id="catalogTypeFilter" aria-label="按类型筛选">' + typeOptions(config) + '</select><button class="ghost-btn compact-btn" id="resetCatalogFilters" type="button"><span class="btn-icon">' + icons.reset + '</span><span>重置</span></button></div></div>',
+      '<div class="knowledge-filter-group">' + dateFilter + '<input class="knowledge-select" id="catalogTypeFilter" aria-label="按资料类型筛选" readonly /><button class="ghost-btn compact-btn" id="resetCatalogFilters" type="button"><span class="btn-icon">' + icons.reset + '</span><span>重置</span></button></div></div>',
       '<div class="knowledge-table-wrap" id="catalogTableWrap"><table class="knowledge-table" aria-label="' + config.title + '列表"><colgroup>' + columns.map(function (width) { return '<col style="width:' + width + '"/>'; }).join("") + '</colgroup><thead><tr>' + headings.map(function (label) { return '<th>' + label + '</th>'; }).join("") + '</tr></thead><tbody id="catalogTableBody"></tbody></table></div>',
       '<div class="knowledge-empty hidden" id="catalogEmptyState">' + icons.search + '<strong>' + config.empty + '</strong><span>可以调整关键词、' + (cases ? '合同签订时间、' : '') + '类型或资料状态。</span></div>',
       '<footer class="knowledge-panel-footer"><span id="catalogResultCount">' + config.title + '共 ' + config.count + ' 项</span><div class="knowledge-pagination" aria-label="分页">' + pageButtons(config.pages) + '</div></footer>',

@@ -12,13 +12,96 @@
     return data.peopleProfiles.filter(profile => ids.has(profile.id));
   }
 
-  // 名单沿用原型的识别结果，重复判断始终读取本轮在库档案。
-  function roster() {
-    return [
-      { name: "陈思远", department: "解决方案中心", position: "高级解决方案经理" },
-      { name: "周子涵", department: "项目交付部", position: "实施工程师" },
-      { name: "王磊", department: "项目交付部", position: "项目经理" }
-    ];
+  function csvRows(text) {
+    const rows = [];
+    let row = [], cell = "", quoted = false;
+    const separator = text.split(/\r?\n/, 1)[0].includes("\t") ? "\t" : ",";
+    for (let i = 0; i <= text.length; i++) {
+      const c = text[i] ?? "\n";
+      if (c === '"') {
+        if (quoted && text[i + 1] === '"') { cell += '"'; i++; }
+        else quoted = !quoted;
+      } else if (!quoted && (c === separator || c === "\n" || c === "\r")) {
+        row.push(cell.trim());
+        cell = "";
+        if (c !== separator) {
+          if (row.some(Boolean)) rows.push(row);
+          row = [];
+          if (c === "\r" && text[i + 1] === "\n") i++;
+        }
+      } else cell += c;
+    }
+    if (quoted) throw new Error("CSV 引号未闭合，请核对文件");
+    return rows;
+  }
+
+  async function sheetRows(file) {
+    const zip = await window.JSZip.loadAsync(await file.arrayBuffer());
+    const xml = async path => {
+      const source = await zip.file(path)?.async("string");
+      if (!source) return null;
+      return new DOMParser().parseFromString(source, "application/xml");
+    };
+    const nodes = (parent, tag) => Array.from(parent?.getElementsByTagNameNS("*", tag) || []);
+    const content = node => nodes(node, "t").map(t => t.textContent).join("").trim();
+    const strings = nodes(await xml("xl/sharedStrings.xml"), "si").map(content);
+    const first = nodes(await xml("xl/workbook.xml"), "sheet")[0]?.getAttribute("r:id");
+    const target = nodes(await xml("xl/_rels/workbook.xml.rels"), "Relationship")
+      .find(r => r.getAttribute("Id") === first)?.getAttribute("Target") || "worksheets/sheet1.xml";
+    const sheet = await xml(target.startsWith("/") ? target.slice(1) : "xl/" + target);
+    return nodes(sheet, "row").map(row => {
+      const cells = [];
+      for (const c of nodes(row, "c")) {
+        const letters = c.getAttribute("r")?.match(/^[A-Z]+/)?.[0];
+        const index = letters ? [...letters].reduce((n, char) => n * 26 + char.charCodeAt(0) - 64, 0) - 1 : cells.length;
+        const value = nodes(c, "v")[0]?.textContent.trim() || "";
+        const type = c.getAttribute("t");
+        cells[index] = type === "s" ? strings[Number(value)] : type === "inlineStr" ? content(c) : value;
+      }
+      return cells;
+    });
+  }
+
+  async function readRoster(file) {
+    let table;
+    if (/\.csv$/i.test(file.name)) {
+      const bytes = await file.arrayBuffer();
+      let text;
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+      catch { text = new TextDecoder("gb18030").decode(bytes); }
+      table = csvRows(text);
+    } else if (/\.xlsx$/i.test(file.name)) {
+      try { table = await sheetRows(file); }
+      catch { throw new Error("无法读取工作簿，请检查文件或另存为 CSV 后导入"); }
+    } else throw new Error("请将名单另存为 XLSX 或 CSV 后导入");
+    const names = {
+      name: ["姓名", "人员姓名"], department: ["所属部门", "部门"], position: ["岗位名称", "岗位", "职务"],
+      bidRoles: ["投标角色", "专业角色", "角色"], education: ["最高学历", "学历"], years: ["从业年限", "工作年限"],
+      phone: ["联系方式", "联系电话", "手机号码", "手机号", "电话"], email: ["电子邮箱", "邮箱"],
+      coreAbilities: ["核心能力", "能力标签"], summary: ["人员简介", "个人简介", "简介"]
+    };
+    const heading = cell => String(cell || "").replace(/[\s*＊]|[（(]年[）)]/g, "");
+    const start = table.findIndex(row => row.some(cell => names.name.includes(heading(cell))));
+    if (start < 0) throw new Error("未找到姓名列，请核对人员名单表头");
+    const columns = Object.entries(names).map(([key, aliases]) => [key, table[start].findIndex(cell => aliases.includes(heading(cell)))]);
+    const options = { department: data.optionsFor("department"), position: data.optionsFor("position"), role: data.optionsFor("role") };
+    function canonical(key, value) {
+      const existing = options[key].find(x => x.toLowerCase() === value.toLowerCase());
+      if (!existing && value) options[key].push(value);
+      return existing || value;
+    }
+    const split = text => text.split(/[、,，;；|\n]/).map(x => x.trim()).filter(Boolean);
+    const rows = table.slice(start + 1).map(row => {
+      const item = Object.fromEntries(columns.map(([key, col]) => [key, String(row[col] || "").trim()]));
+      item.department = canonical("department", item.department);
+      item.position = canonical("position", item.position);
+      item.bidRoles = [...new Set(split(item.bidRoles).map(x => canonical("role", x)))];
+      item.coreAbilities = [...new Set(split(item.coreAbilities))];
+      item.years = item.years.replace(/年$/, "").trim();
+      return item;
+    }).filter(item => Object.values(item).some(value => value.length));
+    if (!rows.length) throw new Error("名单中没有人员记录，请核对后重新选择");
+    return rows;
   }
 
   function credential(file, profiles) {
@@ -38,22 +121,26 @@
   function match(row, people, profiles) {
     const profile = profiles.find(p => p.id === row.personId);
     if (people && !(row.name && row.position && row.department)) return { label: "信息不完整" };
+    if (people && (row.years && (!/^\d+$/.test(row.years) || !Number.isSafeInteger(Number(row.years))) || row.phone && !/^\+?\d{7,20}$/.test(row.phone.replace(/[\s()-]/g, "")) ||
+      row.email && !/^[^\s@]+@[^\s@]+$/.test(row.email) ||
+      [row.department, row.position, ...row.bidRoles].some(x => x === "待识别" || x.length > 80))) return { label: "请核对字段" };
     if (!people && !profile) return { label: "未匹配人员" };
     const records = people ? profiles : profile.certificates.filter(active);
     const exact = people ? [] : records.filter(c => row.number && normalize(c.number) === normalize(row.number));
     const candidates = exact.length ? exact : records.filter(c => people
       ? normalize(c.name) === normalize(row.name)
       : certName(c.name) === certName(row.name) || c.file === row.file.name);
+    if (people && !row.bidRoles.length && !candidates.length) return { label: "请补充投标角色" };
     if (!candidates.length) {
       return { label: people ? "新增人员" : row.automatic ? "自动匹配" : "已关联", add: true };
     }
     const target = candidates.length === 1 ? candidates[0] : candidates.find(c => c.id === row.choice);
-    return { label: exact.length ? "资质重复" : "疑似重复", add: !exact.length, candidates, target };
+    return { label: exact.length ? "资质重复" : "疑似重复", add: !exact.length && (!people || !!row.bidRoles.length), candidates, target };
   }
 
-  function create(people, files) {
+  function create(people, files, roster) {
     const profiles = availableProfiles();
-    const rows = people ? roster() : files.map(file => credential(file, profiles));
+    const rows = people ? roster : files.map(file => credential(file, profiles));
 
     // 优先保留先出现的有效操作。跳过前一行后，可重新指定同批后续记录。
     function update(batch) {
@@ -119,15 +206,8 @@
         const target = row.info.target;
         if (row.action === "skip") { counts.skip++; return; }
         if (people) {
-          if (row.action === "add") {
-            changed.push(data.addPerson(row.name, row.department, row.position));
-          } else {
-            const person = data.peopleRecords.find(p => p.id === target.id);
-            // 岗位和投标角色是不同字段，保留原角色、编号、关联资料及引用。
-            Object.assign(target, { department: row.department, position: row.position });
-            person.updatedAt = date;
-            changed.push(person);
-          }
+          const person = row.action === "replace" ? data.peopleRecords.find(p => p.id === target.id) : null;
+          changed.push(data.savePerson(row, person, true));
         } else {
           const p = profiles.find(profile => profile.id === row.personId);
           const replace = row.action === "replace";
@@ -161,11 +241,11 @@
   document.addEventListener("click", closeOutsideBatch);
   document.addEventListener("focusin", closeOutsideBatch);
 
-  function mount(people, files, { escapeHtml: esc, fileIconMarkup, formatFileSize, button }) {
+  function mount(people, files, { roster, escapeHtml: esc, fileIconMarkup, formatFileSize, button }) {
     const root = document.getElementById("personImportResults");
     const summary = document.getElementById("personImportSummary");
     const status = document.getElementById("personImportStatus");
-    const model = create(people, files);
+    const model = create(people, files, roster);
     const { rows, profiles } = model;
     const unit = people ? "人" : "项";
     let confirming = false;
@@ -173,9 +253,9 @@
       <strong title="${esc(files[0].name)}">${esc(files[0].name)}</strong>
       <span>${files.length > 1 ? "等 " + files.length + " 个文件" : formatFileSize(files[0].size)}</span></div>`;
     document.getElementById("personImportSubtitle").textContent = people
-      ? "请核对同名人员的部门和岗位，在操作栏选择导入方式。"
+      ? "点击【核对】可修正人员信息，请在操作栏选择导入方式。"
       : "请核对关联人员和已有证书，在操作栏选择导入方式。";
-    const headers = people ? ["姓名", "所属部门", "岗位"] : ["来源文件", "识别资质", "关联人员"];
+    const headers = people ? ["姓名", "所属部门 / 岗位", "投标角色"] : ["来源文件", "识别资质", "关联人员"];
     root.innerHTML = `<div class="knowledge-import-result-head">
       <div><strong>${people ? "人员识别结果" : "资质解析与人员匹配结果"}</strong><span id="personImportCount"></span></div>
       <details class="knowledge-import-batch" data-batch>
@@ -230,7 +310,8 @@
     function renderRow(row, index) {
       const { info, action, file } = row;
       const fields = people
-        ? `<td><strong>${esc(row.name)}</strong></td><td>${esc(row.department)}</td><td>${esc(row.position)}</td>`
+        ? `<td><strong>${esc(row.name || "待补充")}</strong><button class="text-btn compact-btn" type="button" data-review="${index}"><span class="btn-icon"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></svg></span>核对</button></td>
+           <td>${esc(row.department || "待补充")}<small>${esc(row.position || "待补充")}</small></td><td>${esc(row.bidRoles.join("、") || (info.target ? "沿用原角色" : "待补充"))}</td>`
         : `<td><div class="knowledge-person-file-cell">${fileIconMarkup(file.name, "knowledge-record-format-icon")}
             <span class="knowledge-person-file-copy"><strong title="${esc(file.name)}">${esc(file.name)}</strong><small>${formatFileSize(file.size)}</small></span></div></td>
           <td>${esc(row.name)}<small>${esc(row.number || "编号待核对")}</small></td>
@@ -280,6 +361,18 @@
       const next = event.key === "ArrowDown" ? index + 1 : index <= 0 ? items.length - 1 : index - 1;
       items[next % items.length].focus();
     };
+    body.onclick = event => {
+      const b = event.target.closest("[data-review]");
+      if (!b) return;
+      const row = rows[b.dataset.review];
+      window.KnowledgeFields.reviewPerson(row, fields => {
+        const renamed = row.name !== fields.name;
+        Object.assign(row, fields);
+        if (renamed || !row.info.add && !row.info.target) { row.choice = ""; row.action = ""; }
+        model.update();
+        render();
+      });
+    };
     body.onchange = function ({ target }) {
       const { field, index } = target.dataset;
       if (!field) return;
@@ -317,7 +410,7 @@
       if (totals.replace && !confirming) {
         confirming = true;
         summary.classList.add("is-confirming");
-        summary.textContent = totalsText(totals) + (people ? "。仅更新部门和岗位，保留关联资料。" : "。将替换所选证书及附件。");
+        summary.textContent = totalsText(totals) + (people ? "。仅更新名单中已填写的信息，保留原关联资料。" : "。将替换所选证书及附件。");
         button("确认替换并导入", false);
         return;
       }
@@ -326,5 +419,5 @@
     return { submit, refresh };
   }
 
-  window.KnowledgePersonImport = { mount };
+  window.KnowledgePersonImport = { mount, readRoster };
 })();

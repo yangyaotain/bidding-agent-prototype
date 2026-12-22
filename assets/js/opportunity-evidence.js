@@ -21,7 +21,7 @@
       if (!parent) return;
       ["certificates", "materials", "experiences"].forEach(function (key) {
         (profile[key] || []).forEach(function (entry) {
-          const record = Object.assign({}, entry, { category: "people", parentId: parent.id, role: profile.bidRole, personName: parent.name, name: parent.name + " · " + (entry.name || entry.project), version: entry.version || parent.version, updatedAt: entry.updatedAt || parent.updatedAt,
+          const record = Object.assign({}, entry, { category: "people", parentId: parent.id, roles: data.rolesOf ? data.rolesOf(profile) : [profile.bidRole], personName: parent.name, name: parent.name + " · " + (entry.name || entry.project), version: entry.version || parent.version, updatedAt: entry.updatedAt || parent.updatedAt,
             lifecycleState: parent.lifecycleState === "archived" ? "archived" : entry.lifecycleState || "active", parseStatus: parent.parseStatus, summary: [entry.status, entry.period, entry.proof].filter(Boolean).join("；"), description: entry.content || "", validityDueDate: entry.endDate || "", validityStartDate: entry.issueDate || "", scope: parent.scope });
           unique.set(record.id, record);
         });
@@ -181,7 +181,7 @@
     if (row.kind === "ability") return all.filter(function (record) { return ["company", "solutions"].includes(record.category) && relevant(item, record); });
     if (row.kind === "people") return all.filter(function (record) {
       if (record.category !== "people" || !record.parentId) return false;
-      if (row.role && row.role !== "人员" && row.role !== "高级工程师" && record.role !== row.role) return false;
+      if (row.role && row.role !== "人员" && row.role !== "高级工程师" && !(record.roles || [record.role]).includes(row.role)) return false;
       if (row.code === "social") return /社保/.test(record.name);
       if (row.code === "certificate") return /职称|高级工程师/.test(record.name);
       if (row.code === "education") return /学历|教育证明/.test(record.name);

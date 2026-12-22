@@ -32,16 +32,8 @@
     download: '<svg viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>'
   };
 
-  const typeOptionsByCategory = {
-    company: ["主体资格", "企业介绍", "银行账户", "财务资料", "信用税务"],
-    certificates: ["体系认证", "行业资质", "企业认定"],
-    cases: ["信息系统运维", "数字化运营", "系统集成", "云平台运维", "软件开发", "安全服务"],
-    solutions: ["产品方案", "技术方案", "运维服务", "安全整改", "容灾备份", "数据迁移", "安全保障", "应急响应"],
-    business: ["售后承诺", "保密承诺", "廉洁承诺", "履约承诺", "数据合规"],
-    templates: ["偏离表", "人员模板", "承诺函", "封面目录", "投标函", "报价表", "核验清单"],
-    charts: ["架构图", "流程图", "拓扑图", "组织架构图"],
-    history: ["运维服务", "云平台运维", "数字化平台", "系统集成"]
-  };
+  let assetPicker;
+  let personEditor;
 
   const categoryLabels = {
     company: "企业基础资料", certificates: "企业资质证照", cases: "业绩案例", solutions: "产品与技术方案",
@@ -109,7 +101,7 @@
     } else if (item.recordType === "experience") {
       fields.push(["项目名称", item.project], ["承担角色", item.role], ["参与时间", item.period], ["主要工作", item.content]);
     } else if (item.recordType === "material") {
-      fields.push(["版本或覆盖期间", item.period], ["解析状态", item.status || "已解析"]);
+      fields.push(["版本或覆盖期间", item.period], ["材料状态", item.status || "已解析"]);
     }
     return fields;
   }
@@ -269,7 +261,7 @@
     };
     const matched = (rules[category] || []).find(function (rule) { return rule[0].test(name); });
     if (matched) return matched[1];
-    const known = (typeOptionsByCategory[category] || []).find(function (type) { return name.includes(type); });
+    const known = data.optionsFor(category).find(function (type) { return name.includes(type.toLowerCase()); });
     return known || "其他资料";
   }
 
@@ -298,15 +290,16 @@
     return Object.keys(categoryLabels).map(function (key) { return '<option value="' + key + '"' + (key === selected ? ' selected' : '') + '>' + categoryLabels[key] + '</option>'; }).join("");
   }
 
-  function renderTypeSuggestions(category) {
-    const root = document.getElementById("assetTypeSuggestions");
-    if (!root) return;
-    root.innerHTML = (typeOptionsByCategory[category] || []).map(function (type) { return '<option value="' + type + '"></option>'; }).join("");
+  function editAssetType(category, value) {
+    const input = document.getElementById("assetType");
+    assetPicker = window.KnowledgeFields.picker(input, category, value);
+    document.querySelectorAll("[data-certificate-field]").forEach(field => field.classList.toggle("hidden", category !== "certificates"));
   }
 
   function formSupportsValidity() {
     return data.supportsValidity({
       category: document.getElementById("assetCategory").value,
+      validityMode: currentItem?.category === "company" ? currentItem.validityMode : "",
       type: document.getElementById("assetType").value.trim()
     });
   }
@@ -362,11 +355,13 @@
       '<div class="knowledge-batch-file-list full" id="assetBatchFileList"></div>',
       '</div>',
       '<div class="knowledge-form-grid knowledge-parsed-fields hidden" id="assetEditFields">',
-      '<div class="knowledge-form-field full"><label for="assetName">资料名称 <em>*</em></label><input class="knowledge-control" id="assetName" type="text" placeholder="请输入清晰、可识别的资料名称"/></div>',
+      '<div class="knowledge-form-field"><label for="assetName">资料名称 <em>*</em></label><input class="knowledge-control" id="assetName" type="text" placeholder="请输入清晰、可识别的资料名称"/></div>',
       '<div class="knowledge-form-field"><label for="assetCategory">知识分类 <em>*</em></label><select class="knowledge-control" id="assetCategory">' + categoryOptions("company") + '</select></div>',
-      '<div class="knowledge-form-field"><label for="assetType">资料类型 <em>*</em></label><input class="knowledge-control" id="assetType" list="assetTypeSuggestions" type="text" placeholder="由 AI 自动识别，可修改"/></div>',
-      '<div class="knowledge-form-field hidden" id="assetContractField"><label for="assetContractDate">合同签订时间</label><input class="knowledge-control" id="assetContractDate" type="date"/></div>',
-      '<div class="knowledge-form-field full"><label for="assetTags">资料标签</label><input class="knowledge-control" id="assetTags" type="text" placeholder="AI 自动生成，可使用逗号分隔修改"/></div>',
+      '<div class="knowledge-form-field"><label for="assetType">资料类型 <em>*</em></label><input class="knowledge-control" id="assetType" type="text" readonly/></div>',
+      '<div class="knowledge-form-field"><label for="assetTags">资料标签</label><input class="knowledge-control" id="assetTags" type="text" placeholder="多个标签用逗号分隔"/></div>',
+      '<div class="knowledge-form-field hidden" data-certificate-field><label for="assetNumber">证书编号</label><input class="knowledge-control" id="assetNumber" placeholder="请输入证书编号"/></div>',
+      '<div class="knowledge-form-field hidden" data-certificate-field><label for="assetIssuer">发证机构</label><input class="knowledge-control" id="assetIssuer" placeholder="请输入发证机构"/></div>',
+      '<div class="knowledge-form-field full hidden" id="assetContractField"><label for="assetContractDate">合同签订时间</label><input class="knowledge-control" id="assetContractDate" type="date"/></div>',
       '<div class="knowledge-form-field full"><label for="assetSummary">AI 摘要 <em>*</em></label><input class="knowledge-control" id="assetSummary" type="text" maxlength="100" placeholder="由 AI 自动提取资料核心内容"/></div>',
       '<div class="knowledge-form-field full"><label for="assetDescription">资料说明</label><textarea class="knowledge-control knowledge-textarea" id="assetDescription" placeholder="AI 自动生成资料用途说明，可按需修改"></textarea></div>',
       '<div class="knowledge-validity-editor full hidden" id="assetValidityFields"><div class="knowledge-validity-editor-head"><strong>有效期信息</strong><span>由 AI 根据原始文件自动识别，可按实际情况修改</span></div><div class="knowledge-form-grid">',
@@ -375,23 +370,18 @@
       '<div class="knowledge-form-field" id="assetValidityDueField"><label for="assetValidityDue">到期日期</label><input class="knowledge-control" id="assetValidityDue" type="date"/></div>',
       '</div></div>',
       '</div>',
-      '<datalist id="assetTypeSuggestions"></datalist>',
       '</div>',
       '<footer class="knowledge-layer-footer"><button class="ghost-btn" type="button" data-close-knowledge-layer><span class="btn-icon">' + icons.close + '</span><span>取消</span></button><button class="primary-btn" id="saveKnowledgeAsset" type="button"><span class="btn-icon" id="saveKnowledgeAssetIcon">' + icons.upload + '</span><span id="saveKnowledgeAssetText">确认上传</span></button></footer>',
       '</section>',
-      '<section class="knowledge-modal" id="knowledgePersonModal" aria-hidden="true" aria-label="维护人员主档">',
-      '<header class="knowledge-layer-head"><div><h3 id="personModalTitle">新增人员</h3><p>仅维护人员身份和组织信息，证书与资质通过资料导入自动关联。</p></div><button class="knowledge-layer-close" type="button" data-close-knowledge-layer title="关闭" aria-label="关闭弹窗">' + icons.close + '</button></header>',
-      '<div class="knowledge-layer-body"><div class="knowledge-form-grid">',
-      '<div class="knowledge-form-field full"><label for="personName">姓名 <em>*</em></label><input class="knowledge-control" id="personName" type="text" placeholder="请输入人员姓名"/></div>',
-      '<div class="knowledge-form-field"><label for="personDepartment">所属部门 <em>*</em></label><input class="knowledge-control" id="personDepartment" type="text" placeholder="例如：项目交付部"/></div>',
-      '<div class="knowledge-form-field"><label for="personPosition">岗位名称 <em>*</em></label><input class="knowledge-control" id="personPosition" type="text" placeholder="例如：高级项目经理"/></div>',
-      '</div></div>',
+      '<section class="knowledge-modal" id="knowledgePersonModal" data-drawer="840" aria-hidden="true" aria-label="维护人员主档">',
+      '<header class="knowledge-layer-head"><div><h3 id="personModalTitle">新增人员</h3><p>维护人员基本信息、组织岗位和投标专业能力。</p></div><button class="knowledge-layer-close" type="button" data-close-knowledge-layer title="关闭" aria-label="关闭弹窗">' + icons.close + '</button></header>',
+      '<div class="knowledge-layer-body"><div class="knowledge-form-grid" id="personFields"></div></div>',
       '<footer class="knowledge-layer-footer"><button class="ghost-btn" type="button" data-close-knowledge-layer><span class="btn-icon">' + icons.close + '</span><span>取消</span></button><button class="primary-btn" id="saveKnowledgePerson" type="button"><span class="btn-icon">' + icons.save + '</span><span>保存人员</span></button></footer>',
       '</section>',
       '<section class="knowledge-modal wide" id="knowledgePersonImportModal" data-drawer="960" data-drawer-min="720" aria-hidden="true" aria-label="批量导入人员资料">',
       '<header class="knowledge-layer-head"><div><h3 id="personImportTitle">导入人员名单</h3><p id="personImportSubtitle">上传人员名单后，系统将识别人员信息并集中确认。</p></div><button class="knowledge-layer-close" type="button" data-close-knowledge-layer title="关闭" aria-label="关闭弹窗">' + icons.close + '</button></header>',
       '<div class="knowledge-layer-body">',
-      '<div class="knowledge-import-guide" id="personImportGuide"><span id="personImportGuideIcon">' + icons.people + '</span><div><strong id="personImportGuideTitle">批量建立人员主档</strong><p id="personImportGuideText">支持 Excel 或 CSV 人员名单，AI 将识别姓名、部门和岗位信息。</p></div></div>',
+      '<div class="knowledge-import-guide" id="personImportGuide"><span id="personImportGuideIcon">' + icons.people + '</span><div><strong id="personImportGuideTitle">批量建立人员主档</strong><p id="personImportGuideText">请在首张表填写姓名、所属部门、岗位名称和投标角色，可补充最高学历、从业年限、联系方式、电子邮箱、核心能力和人员简介。多项角色或能力用顿号分隔。</p></div></div>',
       '<label class="knowledge-upload-zone" for="personImportFile" id="personImportUploadZone"><span class="knowledge-upload-icon">' + icons.upload + '</span><strong id="personImportFileLabel">点击选择人员名单</strong><span id="personImportFileHint">支持 Excel、CSV 文件</span><input id="personImportFile" type="file"/></label>',
       '<div class="knowledge-batch-status" id="personImportStatus" role="status" aria-live="polite">尚未选择文件</div>',
       '<div class="knowledge-batch-file-list" id="personImportFileList"></div>',
@@ -421,6 +411,7 @@
   }
 
   function closeLayers() {
+    window.KnowledgeFields?.dismiss();
     clearTimers();
     document.querySelectorAll(".knowledge-drawer.open, .knowledge-modal.open").forEach(function (layer) {
       layer.classList.remove("open");
@@ -463,7 +454,7 @@
     const isPersonRecord = item.category === "people-record";
     const validityValues = assetValidityValues(item);
     const validity = validityInfo(item);
-    const businessFields = processing ? [] : isPersonRecord ? personRecordDetailFields(item) : item.category === "certificates" ? [["证书编号", item.number], ["发证机构", item.issuer]].filter(function (field) { return field[1]; }) : item.category === "history" && item.sourceProjectId ? [["来源项目编号", item.sourceProjectId], ["正式交付版本", item.version]].filter(function (field) { return field[1]; }) : [];
+    const businessFields = processing ? [] : isPersonRecord ? personRecordDetailFields(item) : item.category === "certificates" ? [["证书编号", item.number], ["发证机构", item.issuer]] : item.category === "history" && item.sourceProjectId ? [["来源项目编号", item.sourceProjectId], ["正式交付版本", item.version]].filter(function (field) { return field[1]; }) : [];
     setText("detailCategory", detailCategoryLabel(item));
     setText("detailTitle", item.name);
     setText("detailCode", item.id || "资料编号待生成");
@@ -557,7 +548,7 @@
     document.getElementById("assetEditFields").classList.add("hidden");
     document.getElementById("assetBatchFileList").innerHTML = "";
     document.getElementById("assetBatchStatus").textContent = "尚未选择资料文件";
-    renderTypeSuggestions("company");
+    assetPicker = null;
     setAssetUploadControlsDisabled(false);
     setAssetButton("确认上传", icons.upload, true);
   }
@@ -718,15 +709,16 @@
 
   function fillAssetForm(item) {
     const category = categoryLabels[item.category] ? item.category : "company";
-    const type = item.type || guessType(category, item.name);
+    const type = item.category === category && item.type !== "待识别" ? item.type : "";
     document.getElementById("assetName").value = item.name || "";
     document.getElementById("assetCategory").value = category;
-    document.getElementById("assetType").value = type;
+    editAssetType(category, type);
+    document.getElementById("assetNumber").value = item.number || "";
+    document.getElementById("assetIssuer").value = item.issuer || "";
     document.getElementById("assetTags").value = (item.tags || []).join("、");
     document.getElementById("assetSummary").value = item.summary || "";
     document.getElementById("assetDescription").value = item.description || "";
     syncAssetDateFields(category, item);
-    renderTypeSuggestions(category);
   }
 
   function openAssetModal(mode, item, presetCategory) {
@@ -742,7 +734,6 @@
     fileInput.multiple = isCreate;
     modal.classList.toggle("wide", !isCreate);
     category.value = presetCategory || (item && item.category) || "company";
-    renderTypeSuggestions(category.value);
     document.getElementById("assetBatchFileList").classList.toggle("hidden", !isCreate);
     document.getElementById("assetBatchStatus").classList.toggle("hidden", !isCreate);
     if (mode === "edit" && item) {
@@ -813,10 +804,8 @@
   function openPersonModal(mode, item) {
     currentPerson = item || null;
     const profile = item ? (data.peopleProfiles || []).find(function (entry) { return entry.id === item.id; }) : null;
-    document.getElementById("personModalTitle").textContent = mode === "edit" ? "编辑人员" : "新增人员";
-    document.getElementById("personName").value = item ? item.name : "";
-    document.getElementById("personDepartment").value = profile ? profile.department : "";
-    document.getElementById("personPosition").value = profile ? profile.position : "";
+    document.getElementById("personModalTitle").textContent = item ? "编辑人员档案" : "新增人员";
+    personEditor = window.KnowledgeFields.personForm(document.getElementById("personFields"), { ...profile, summary: item?.summary });
     document.getElementById("knowledgePersonModal").setAttribute("data-form-mode", mode || "create");
     openLayer("knowledgePersonModal");
   }
@@ -839,13 +828,13 @@
     document.getElementById("personImportSubtitle").textContent = isPeople ? "上传人员名单后，系统识别人员信息并集中确认。" : "上传证书或资质文件后，AI 自动解析并关联已有人员。";
     document.getElementById("personImportGuideIcon").innerHTML = isPeople ? icons.people : icons.certificate;
     document.getElementById("personImportGuideTitle").textContent = isPeople ? "批量建立人员主档" : "自动关联人员资质";
-    document.getElementById("personImportGuideText").textContent = isPeople ? "支持 Excel 或 CSV 人员名单，AI 将识别姓名、部门和岗位信息。" : "支持 PDF 和图片，可一次选择多个文件；系统根据姓名、证书编号等信息自动匹配人员。";
+    document.getElementById("personImportGuideText").textContent = isPeople ? "支持 Excel 或 CSV 人员名单，AI 将识别姓名、部门、岗位、投标角色及个人信息。" : "支持 PDF 和图片，可一次选择多个文件；系统根据姓名、证书编号等信息自动匹配人员。";
     const input = document.getElementById("personImportFile");
     input.value = "";
-    input.accept = isPeople ? ".xlsx,.xls,.csv" : ".pdf,.png,.jpg,.jpeg";
+    input.accept = isPeople ? ".xlsx,.csv" : ".pdf,.png,.jpg,.jpeg";
     input.multiple = !isPeople;
     document.getElementById("personImportFileLabel").textContent = isPeople ? "点击选择人员名单" : "点击选择多个证书或资质文件";
-    document.getElementById("personImportFileHint").textContent = isPeople ? "支持 Excel、CSV 文件" : "支持 PDF、PNG、JPG，可批量选择";
+    document.getElementById("personImportFileHint").textContent = isPeople ? "支持 XLSX、CSV 文件，首行填写字段名称" : "支持 PDF、PNG、JPG，可批量选择";
     document.getElementById("personImportStatus").textContent = "尚未选择文件";
     document.getElementById("personImportFileList").innerHTML = "";
     document.getElementById("personImportResults").innerHTML = "";
@@ -863,7 +852,21 @@
     setPersonImportButton("AI 解析并匹配", icons.scan, !personImportFiles.length);
   }
 
-  function renderPersonImportResults() {
+  async function renderPersonImportResults() {
+    const files = personImportFiles;
+    let cancelled = false;
+    cancelPersonImport = () => { cancelled = true; };
+    let roster;
+    if (personImportMode === "people") {
+      try { roster = await window.KnowledgePersonImport.readRoster(files[0]); }
+      catch (error) {
+        if (cancelled) return;
+        document.getElementById("personImportStatus").textContent = error.message;
+        setPersonImportButton("重新解析", icons.scan, false);
+        return;
+      }
+    }
+    if (cancelled) return;
     cancelPersonImport = null;
     const root = document.getElementById("personImportResults");
     document.getElementById("personImportGuide").hidden = true;
@@ -872,7 +875,7 @@
     root.classList.remove("hidden");
     root.parentElement.scrollTop = 0;
     personImportReview = window.KnowledgePersonImport.mount(personImportMode === "people", personImportFiles, {
-      escapeHtml, fileIconMarkup, formatFileSize,
+      roster, escapeHtml, fileIconMarkup, formatFileSize,
       button: (label, disabled) => setPersonImportButton(label, icons.check, disabled)
     });
   }
@@ -916,11 +919,12 @@
       }
     });
     document.getElementById("assetCategory").addEventListener("change", function () {
-      const type = guessType(this.value, document.getElementById("assetName").value);
-      document.getElementById("assetType").value = type;
-      document.getElementById("assetSummary").value = defaultSummary(this.value, type);
+      const previous = document.getElementById("assetType").value;
+      editAssetType(this.value, data.optionsFor(this.value).includes(previous) ? previous : "");
       syncAssetDateFields(this.value, currentItem?.category === this.value ? currentItem : null);
-      renderTypeSuggestions(this.value);
+      if (previous && !document.getElementById("assetType").value) {
+        window.showToast("原资料类型不适用于当前分类，请重新选择", "warning", "#assetType");
+      }
     });
     document.getElementById("assetType").addEventListener("input", function () {
       document.getElementById("assetValidityFields").classList.toggle("hidden", !formSupportsValidity());
@@ -969,6 +973,14 @@
       }
       const replacementFile = document.getElementById("assetFile").files[0];
       const prior = replacementFile && currentItem.uploadedAt && assetParseTask(currentItem.file, currentItem.category, 0).fields;
+      assetPicker.commit();
+      if (category === "certificates") {
+        currentItem.number = document.getElementById("assetNumber").value.trim();
+        currentItem.issuer = document.getElementById("assetIssuer").value.trim();
+      } else if (currentItem.category === "certificates") {
+        delete currentItem.number;
+        delete currentItem.issuer;
+      }
       data.moveAsset(currentItem, category);
       currentItem.name = document.getElementById("assetName").value.trim();
       currentItem.categoryLabel = categoryLabels[currentItem.category];
@@ -1043,27 +1055,16 @@
       window.showToast("“" + deletedItem.name + "”已删除", "success");
     });
     document.getElementById("saveKnowledgePerson").addEventListener("click", function () {
-      const required = ["personName", "personDepartment", "personPosition"];
-      const missing = required.find(function (id) { return !document.getElementById(id).value.trim(); });
-      if (missing) { window.showToast("请填写姓名、所属部门和岗位名称", "warning", "#" + missing); document.getElementById(missing).focus(); return; }
+      const values = personEditor.read();
+      if (!values) return;
+      const name = values.name;
       const isEdit = document.getElementById("knowledgePersonModal").getAttribute("data-form-mode") === "edit";
-      const name = document.getElementById("personName").value.trim();
       if (isEdit && (!data.canManage(currentPerson) || currentPerson.lifecycleState === "archived")) {
         closeLayers();
         return window.showToast("人员状态已变化，请核对后重新操作", "warning");
       }
-      if (isEdit && currentPerson) {
-        const profile = (data.peopleProfiles || []).find(function (entry) { return entry.id === currentPerson.id; });
-        currentPerson.name = name;
-        currentPerson.updatedAt = formatDate(new Date());
-        if (profile) {
-          profile.name = name;
-          profile.department = document.getElementById("personDepartment").value.trim();
-          profile.position = document.getElementById("personPosition").value.trim();
-        }
-      } else if (!isEdit) {
-        currentPerson = data.addPerson(name, document.getElementById("personDepartment").value.trim(), document.getElementById("personPosition").value.trim());
-      }
+      personEditor.commit();
+      currentPerson = data.savePerson(values, currentPerson);
       closeLayers();
       if (currentPerson) document.dispatchEvent(new CustomEvent("knowledge-record-changed", { detail: { action: isEdit ? "update-person" : "create-person", id: currentPerson.id, records: [currentPerson] } }));
       window.showToast(isEdit ? "“" + name + "”的人员信息已更新" : "人员已新增，可继续导入相关资质资料", "success");
@@ -1081,7 +1082,7 @@
         const people = personImportMode === "people";
         setPersonImportButton("AI 解析中", icons.scan, true);
         cancelPersonImport = window.BiddingAiProcess.brief(document.getElementById("personImportStatus"), people ? [
-          ["我会先核对《" + personImportFiles[0].name + "》的表头，确定人员信息所在列。", "提取姓名、部门和岗位"],
+          ["我会先核对《" + personImportFiles[0].name + "》的表头，确定人员信息所在列。", "提取组织岗位、投标角色和专业能力"],
           ["我会对照现有人员档案，标出可能重复的记录。", "核对已有人员并整理导入清单"]
         ] : [
           ["我会逐份读取 " + personImportFiles.length + " 份资质资料，核对持证人信息。", "提取姓名、证书编号和有效期"],
@@ -1102,7 +1103,7 @@
     bindSharedEvents();
     document.addEventListener("knowledge-record-changed", function (event) {
       const detail = event.detail || {};
-      if (["import-person", "parsed", "replace", "update", "sync", "archive", "unarchive", "delete"].includes(detail.action)) renderSidebar();
+      if (["create-person", "update-person", "import-person", "parsed", "replace", "update", "sync", "archive", "unarchive", "delete"].includes(detail.action)) renderSidebar();
       if (detail.action === "sync" && personImportReview && document.getElementById("knowledgePersonImportModal").classList.contains("open")) {
         personImportReview.refresh();
       }

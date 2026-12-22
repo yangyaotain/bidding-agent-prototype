@@ -26,6 +26,47 @@
     return Object.fromEntries((data.peopleProfiles || []).map(function (profile) { return [profile.id, profile]; }));
   }
   let profileMap = indexProfiles();
+  let typeFilter, departmentFilter, positionFilter;
+  function attributeFilter(id, key, searchId) {
+    return window.KnowledgeFields.picker(document.getElementById(id), key, "", {
+      query: true, multiple: key === "role",
+      changed() {
+        window.BiddingQuery.apply(searchId);
+        mainPage = 1;
+        renderCurrentPage();
+      }
+    });
+  }
+  function syncOverviewType() {
+    const category = document.getElementById("knowledgeCategoryFilter").value;
+    const key = category === "people" ? "role" : category;
+    const old = typeFilter?.values() || [];
+    const input = document.getElementById("knowledgeTypeFilter");
+    const compatible = key !== "role" && input.dataset.key !== "role";
+    input.dataset.key = key;
+    typeFilter = window.KnowledgeFields.picker(input, key, compatible ? old : [], {
+      query: true, multiple: key === "role",
+      changed() {
+        window.BiddingQuery.apply("knowledgeSearch");
+        mainPage = 1;
+        renderMainRecords();
+      }
+    });
+    typeFilter.refresh();
+  }
+  function personSearchText(item, profile) {
+    const associated = ["certificates", "experiences", "materials"].flatMap(key =>
+      (profile[key] || []).filter(entry => !entry.deleted && entry.lifecycleState !== "archived")
+        .flatMap(entry => [entry.name, entry.number, entry.project, entry.content, entry.type, entry.role]));
+    return [item.name, item.id, profile.department, profile.position, item.summary,
+      ...data.rolesOf(profile), ...(profile.coreAbilities || []), ...associated].join(" ").toLowerCase();
+  }
+  function matchesType(item, allowRole) {
+    const selected = typeFilter.values();
+    if (!selected.length) return true;
+    if (item.category !== "people") return selected.includes(item.type);
+    return allowRole && data.rolesOf(profileMap[item.id]).some(role => selected.includes(role));
+  }
   let activeTab = new URLSearchParams(window.location.search).get("view") || "instore";
   let mainPage = 1;
   const mainPageSize = 10;
@@ -178,7 +219,7 @@
     return [
       '<tr data-knowledge-row="' + escapeHtml(item.id) + '">',
       '<td><div class="knowledge-name-cell">' + (isPerson ? '<span class="knowledge-file-icon person">' + icons.person + '</span>' : fileIconMarkup(item.file)) + '<div><button class="knowledge-name-button" type="button" data-knowledge-action="' + (isPerson ? 'person-detail' : 'detail') + '" data-knowledge-id="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + '</button><span>' + escapeHtml((item.file || item.id) + (item.sourceProjectId && item.version ? ' · ' + item.version : '')) + '</span></div></div></td>',
-      '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(categoryTitle) + '</strong><span>' + escapeHtml(categoryNote) + '</span></div></td>',
+      '<td><div class="knowledge-cell-stack"><strong title="' + escapeHtml(categoryTitle) + '">' + escapeHtml(categoryTitle) + '</strong><span title="' + escapeHtml(categoryNote) + '">' + escapeHtml(categoryNote) + '</span></div></td>',
       '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(status.key === "processing" ? "后台解析中，完成后自动更新" : item.summary || item.description || "未填写") + '</strong><span>' + escapeHtml(typeTags) + '</span></div></td>',
       '<td><div class="knowledge-cell-stack"><span class="status-tag ' + status.tone + '">' + status.label + '</span><small>' + escapeHtml(status.note) + '</small></div></td>',
       showDate ? '<td>' + dateCellHtml(item, showCategory) + '</td>' : '',
@@ -191,10 +232,11 @@
   function mainMatches(item) {
     const query = window.BiddingQuery.value("knowledgeSearch").trim().toLowerCase();
     const category = document.getElementById("knowledgeCategoryFilter").value;
-    const searchable = [item.name, item.id, item.categoryLabel, item.type, item.summary, (item.tags || []).join(" ")].join(" ").toLowerCase();
+    const searchable = item.category === "people" ? item.categoryLabel + " " + personSearchText(item, profileMap[item.id] || {}) :
+      [item.name, item.id, item.categoryLabel, item.type, item.summary, (item.tags || []).join(" ")].join(" ").toLowerCase();
     return !item.deleted && stateMatches(item, activeTab) &&
       (!query || searchable.indexOf(query) !== -1) &&
-      (category === "all" || item.category === category);
+      (category === "all" || item.category === category) && matchesType(item, category === "people");
   }
 
   function renderEmptyState(id, count) {
@@ -236,11 +278,10 @@
           (from && item.contractDate < from) || (to && item.contractDate > to))) return false;
     }
     const query = window.BiddingQuery.value("catalogSearch").trim().toLowerCase();
-    const type = document.getElementById("catalogTypeFilter").value;
     const searchable = [item.name, item.id, item.type, item.summary, item.description, (item.tags || []).join(" ")].join(" ").toLowerCase();
     return !item.deleted && stateMatches(item, activeTab) &&
       (!query || searchable.indexOf(query) !== -1) &&
-      (type === "all" || item.type === type);
+      matchesType(item, false);
   }
 
   function renderCatalogRecords() {
@@ -261,13 +302,14 @@
     const experienceCount = (profile.experiences || []).filter(function (record) { return record.lifecycleState !== "archived" && !record.deleted; }).length;
     const materialCount = (profile.materials || []).filter(function (record) { return record.lifecycleState !== "archived" && !record.deleted; }).length;
     const archived = item.lifecycleState === "archived";
+    const roles = escapeHtml(data.rolesOf(profile).join("、") || "待补充");
     const validitySummary = personValiditySummary(item);
     const attention = archived ? (item.archivedAt || "-") + " · " + (item.archivedBy || currentUserName) : validitySummary.warning ? validitySummary.dateText : "人员主档已建立";
     return [
       '<tr data-knowledge-row="' + escapeHtml(item.id) + '">',
       '<td><div class="knowledge-name-cell"><span class="knowledge-file-icon person">' + icons.person + '</span><div><button class="knowledge-name-button" type="button" data-knowledge-action="person-detail" data-knowledge-id="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + '</button><span>' + escapeHtml(item.id) + '</span></div></div></td>',
-      '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(profile.department || "未填写部门") + '</strong><span>' + escapeHtml(profile.position || item.type) + '</span></div></td>',
-      '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(item.type) + '</strong><span>' + escapeHtml((item.tags || []).slice(0, 2).join(" · ")) + '</span></div></td>',
+      '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(profile.department || "未填写部门") + '</strong><span>' + escapeHtml(profile.position || "待补充") + '</span></div></td>',
+      '<td><div class="knowledge-cell-stack"><strong title="' + roles + '">' + roles + '</strong><span>' + escapeHtml((profile.coreAbilities || []).slice(0, 2).join(" · ")) + '</span></div></td>',
       '<td><div class="knowledge-cell-stack"><strong>' + certificateCount + ' 项证书 · ' + experienceCount + ' 段经历</strong><span>' + materialCount + ' 项证明材料已关联</span></div></td>',
       '<td><div class="knowledge-cell-stack"><span class="status-tag ' + (archived ? 'gray' : 'green') + '">' + (archived ? '已归档' : '在库') + '</span>' + (!archived && validitySummary.warning ? '<span class="status-tag ' + validitySummary.tone + ' knowledge-inline-validity">' + escapeHtml(validitySummary.label) + '</span>' : '') + '<small>' + escapeHtml(attention) + '</small></div></td>',
       '<td><div class="knowledge-cell-stack"><strong>' + escapeHtml(archived ? item.archivedAt || "-" : item.updatedAt) + '</strong><span>' + escapeHtml(archived ? item.archivedBy || currentUserName : currentUserName) + '</span></div></td>',
@@ -278,13 +320,16 @@
 
   function peopleMatches(item) {
     const query = window.BiddingQuery.value("peopleSearch").trim().toLowerCase();
-    const role = document.getElementById("peopleRoleFilter").value;
+    const department = departmentFilter.values()[0];
+    const position = positionFilter.values()[0];
     const profile = profileMap[item.id] || {};
-    const searchable = [item.name, item.id, item.type, profile.department, profile.position, (item.tags || []).join(" ")].join(" ").toLowerCase();
+    const searchable = personSearchText(item, profile);
     const tabMatch = (activeTab === "instore" && item.lifecycleState !== "archived") ||
       (activeTab === "expiring" && item.lifecycleState !== "archived" && personValiditySummary(item).warning) ||
       (activeTab === "archived" && item.lifecycleState === "archived");
-    return !item.deleted && tabMatch && (!query || searchable.indexOf(query) !== -1) && (role === "all" || item.type === role);
+    return !item.deleted && tabMatch && (!query || searchable.includes(query)) &&
+      (!department || profile.department === department) &&
+      (!position || profile.position === position) && matchesType(item, true);
   }
 
   function syncPeopleSummary() {
@@ -381,11 +426,17 @@
 
   function initMainPage() {
     const initialCategory = new URLSearchParams(window.location.search).get("category") || "all";
-    document.getElementById("knowledgeCategoryFilter").value = initialCategory;
+    const category = document.getElementById("knowledgeCategoryFilter");
+    category.value = initialCategory;
+    if (!category.value) category.value = "all";
+    syncOverviewType();
+    category.addEventListener("change", syncOverviewType);
     window.BiddingQuery.bind("knowledgeSearch", ["knowledgeCategoryFilter"], function () { mainPage = 1; renderMainRecords(); }, "resetKnowledgeFilters");
     document.getElementById("resetKnowledgeFilters").addEventListener("click", function () {
       document.getElementById("knowledgeSearch").value = "";
       document.getElementById("knowledgeCategoryFilter").value = "all";
+      typeFilter.reset();
+      syncOverviewType();
       setActiveTab("instore");
       window.showToast("筛选条件已重置", "success");
     });
@@ -402,7 +453,7 @@
 
   function clearCatalogFilters() {
     document.getElementById("catalogSearch").value = "";
-    document.getElementById("catalogTypeFilter").value = "all";
+    typeFilter.reset();
     if (activeSection === "cases") {
       document.getElementById("contractDateRange").value = "all";
       document.getElementById("contractDateFrom").value = "";
@@ -448,7 +499,8 @@
   }
 
   function initCatalogPage() {
-    window.BiddingQuery.bind("catalogSearch", ["catalogTypeFilter"], renderCatalogRecords, "resetCatalogFilters");
+    typeFilter = attributeFilter("catalogTypeFilter", activeSection, "catalogSearch");
+    window.BiddingQuery.bind("catalogSearch", [], renderCatalogRecords, "resetCatalogFilters");
     if (activeSection === "cases") bindContractDates();
     document.getElementById("resetCatalogFilters").addEventListener("click", function () {
       clearCatalogFilters();
@@ -461,10 +513,15 @@
   }
 
   function initPeoplePage() {
-    window.BiddingQuery.bind("peopleSearch", ["peopleRoleFilter"], renderPeopleRecords, "resetPeopleFilters");
+    typeFilter = attributeFilter("peopleRoleFilter", "role", "peopleSearch");
+    departmentFilter = attributeFilter("peopleDepartmentFilter", "department", "peopleSearch");
+    positionFilter = attributeFilter("peoplePositionFilter", "position", "peopleSearch");
+    window.BiddingQuery.bind("peopleSearch", [], renderPeopleRecords, "resetPeopleFilters");
     document.getElementById("resetPeopleFilters").addEventListener("click", function () {
       document.getElementById("peopleSearch").value = "";
-      document.getElementById("peopleRoleFilter").value = "all";
+      typeFilter.reset();
+      departmentFilter.reset();
+      positionFilter.reset();
       setActiveTab("instore");
       window.showToast("筛选条件已重置", "success");
     });
@@ -489,10 +546,15 @@
     document.addEventListener("knowledge-record-changed", function (event) {
       const detail = event.detail || {};
       if (["import-person", "create-person", "sync"].includes(detail.action)) profileMap = indexProfiles();
+      typeFilter.refresh();
+      departmentFilter?.refresh();
+      positionFilter?.refresh();
       if (detail.action === "create" || detail.action === "replace") {
         if (!isPeoplePage && !isCatalogPage) {
           document.getElementById("knowledgeSearch").value = "";
           document.getElementById("knowledgeCategoryFilter").value = "all";
+          typeFilter.reset();
+          syncOverviewType();
           mainPage = 1;
         } else if (isCatalogPage) {
           const category = detail.records[0].category;

@@ -481,7 +481,7 @@
       version: "草稿 V1.0",
       owner: "人力资源部",
       file: "王磊_人员履历与证明材料.zip",
-      tags: ["项目经理", "高级职称", "社保待补"],
+      tags: ["项目管理", "验收交付", "团队协调"],
       permissions: "仅人力资源、商务负责人和获授权的项目负责人可查看",
       description: "拟用于项目人员评分，但当前缺少可核验的近三个月社保证明，请补充后再使用。"
     },
@@ -505,7 +505,7 @@
       version: "V3.1",
       owner: "人力资源部",
       file: "陈静_技术负责人档案.zip",
-      tags: ["技术负责人", "高级职称", "解决方案架构"],
+      tags: ["解决方案架构", "技术评审", "系统集成"],
       permissions: "投标团队可引用简历，个人证件仅授权角色可查看",
       description: "人员履历、职称和同类项目经历已完成核验，可用于满足角色要求相符的投标项目。"
     },
@@ -529,7 +529,7 @@
       version: "V2.0",
       owner: "人力资源部",
       file: "李峰_安全工程师档案.zip",
-      tags: ["安全工程师", "安全运维", "证书临期"],
+      tags: ["安全运维", "漏洞整改", "安全评估"],
       permissions: "投标团队可引用简历，个人证件仅授权角色可查看",
       description: "当前证书仍在有效期内，换证后需要同步替换人员档案证书，并提醒正在引用的项目重新核对。"
     },
@@ -553,7 +553,7 @@
       version: "V2.4",
       owner: "人力资源部",
       file: "周航_运维负责人档案.zip",
-      tags: ["运维负责人", "高级工程师", "服务管理"],
+      tags: ["服务管理", "平台运维", "应急响应"],
       permissions: "投标团队可引用简历，联系方式不进入标书草稿",
       description: "覆盖运维组织、服务管理、应急响应和持续改进等项目经历，适用于运维负责人角色。"
     },
@@ -577,7 +577,7 @@
       version: "V1.8",
       owner: "人力资源部",
       file: "赵敏_实施经理档案.zip",
-      tags: ["实施经理", "交付管理", "证书临期"],
+      tags: ["交付管理", "实施计划", "质量控制"],
       permissions: "投标团队可引用简历，个人证件仅授权角色可查看",
       description: "项目管理和交付经历已核验，证书续期完成后需通过编辑替换当前证书文件。"
     },
@@ -601,7 +601,7 @@
       version: "V2.2",
       owner: "人力资源部",
       file: "刘洋_网络工程师档案.zip",
-      tags: ["网络工程师", "数据中心", "基础设施"],
+      tags: ["网络保障", "数据中心", "基础设施"],
       permissions: "投标团队可引用简历，联系方式不进入标书草稿",
       description: "具备网络规划、设备配置和运行保障相关经历，可用于网络与基础设施技术岗位响应。"
     },
@@ -625,7 +625,7 @@
       version: "V1.6",
       owner: "人力资源部",
       file: "孙悦_商务负责人档案.zip",
-      tags: ["商务负责人", "合同管理", "投标组织"],
+      tags: ["合同管理", "投标组织", "商务谈判"],
       permissions: "投标团队可引用简历，个人证件仅授权角色可查看",
       description: "适用于商务标组织、合同管理和项目商务负责人角色，不作为专业技术岗位能力证明。"
     },
@@ -672,11 +672,11 @@
       name: person.name,
       department: department[0],
       position: department[1],
-      bidRole: person.type,
+      bidRoles: [person.type],
       education: index % 3 === 0 ? "本科" : "硕士",
-      years: 8 + (index % 7),
+      years: [12, 14, 9, 10, 9, 13, 8, 8][index],
       phone: "138****" + String(5600 + index * 37),
-      email: "person" + String(index + 1).padStart(2, "0") + "@example.com",
+      email: ["wang.lei", "chen.jing", "li.feng", "zhou.hang", "zhao.min", "liu.yang", "sun.yue", "zheng.kai"][index] + "@yunqi-tech.cn",
       coreAbilities: person.tags || [],
       certificates: [{ name: "专业能力证明", type: "岗位能力", number: "CERT-" + person.id.slice(-3), issuer: "内部能力评审委员会", issueDate: "2024-06-18", endDate: "", status: "已核验", tone: "green", file: person.name + "_专业能力证明.pdf" }],
       experiences: [{ project: "企业信息化平台建设项目", role: person.type, period: "2023-03 至 2024-08", content: "负责项目相关专业工作及交付协同", proof: "项目经历已核验" }],
@@ -1194,7 +1194,11 @@
   // 资料的更新日、报告年度、合同签订时间和履约期间均不能用来判定有效期。
   function supportsValidity(item) {
     if (item.category === "people-record") return item.recordType === "certificate";
-    if (item.category === "company") return /^(主体资格|信用税务)$|资质|证照|证明|许可证|营业执照|信用报告/.test(item.type || "");
+    if (item.category === "company") {
+      // 修改为自定义类型时保留原证明的时效信息，普通介绍、账户和财务资料不参加预警。
+      if (["企业介绍", "银行账户", "财务资料"].includes(item.type)) return false;
+      return !!item.validityMode || /^(主体资格|信用税务)$|资质|证照|证明|许可证|营业执照|信用报告/.test(item.type || "");
+    }
     return item.category === "certificates";
   }
 
@@ -1274,7 +1278,20 @@
     });
   });
 
-  window.KnowledgePrototypeData = window.BiddingDemoSession.bindModel("knowledge:v1", {
+  const defaults = {
+    attributeOptions: {
+      company: ["主体资格", "企业介绍", "银行账户", "财务资料", "信用税务"],
+      certificates: ["体系认证", "行业资质", "企业认定"],
+      cases: ["信息系统运维", "数字化运营", "系统集成", "云平台运维", "软件开发", "安全服务"],
+      solutions: ["产品方案", "技术方案", "运维服务", "安全整改", "容灾备份", "数据迁移", "安全保障", "应急响应"],
+      business: ["售后承诺", "保密承诺", "廉洁承诺", "履约承诺", "数据合规"],
+      templates: ["偏离表", "人员模板", "承诺函", "封面目录", "投标函", "报价表", "核验清单"],
+      charts: ["架构图", "流程图", "拓扑图", "组织架构图"],
+      history: ["运维服务", "云平台运维", "数字化平台", "系统集成", "交付归档资料"],
+      department: [], position: [], role: [],
+      certificate: ["职称证书", "职业资格证书", "专业技术资格证书", "厂商认证", "岗位能力证书"],
+      material: ["个人简历", "学历证明", "劳动关系证明", "社保证明", "任职证明"]
+    },
     categories: categories,
     categoryGroups: categoryGroups,
     assets: assets,
@@ -1288,8 +1305,10 @@
     chartRecords: chartRecords,
     historyRecords: historyRecords,
     certificates: certificates
-  });
-  const knowledge = window.KnowledgePrototypeData;
+  };
+  const knowledge = window.KnowledgePrototypeData = window.BiddingDemoSession.bindModel("knowledge:v1", defaults);
+  knowledge.attributeOptions ||= defaults.attributeOptions;
+  knowledge.attributeOptions.position ||= [];
   knowledge.supportsValidity = supportsValidity;
   knowledge.clearValidity = clearValidity;
   const session = window.BiddingDemoSession;
@@ -1351,6 +1370,7 @@
       knowledge[key].splice(0, knowledge[key].length, ...records);
     });
     knowledge.categories = latest.categories;
+    if (latest.attributeOptions) knowledge.attributeOptions = latest.attributeOptions;
     if (JSON.stringify(knowledge.peopleProfiles) !== JSON.stringify(latest.peopleProfiles)) {
       const profiles = new Map(knowledge.peopleProfiles.map(function (profile) { return [profile.id, profile]; }));
       knowledge.peopleProfiles = latest.peopleProfiles.map(function (profile) {
@@ -1435,21 +1455,71 @@
     document.dispatchEvent(new CustomEvent("knowledge-record-changed", { detail: { action: "parsed", records: finished } }));
   }
 
+  // 选项在同一轮演示中独立保留。归档仍占用，删除后才释放，待识别不是资料类型。
+  knowledge.rolesOf = profile => profile?.bidRoles || (profile?.bidRole ? [profile.bidRole] : []);
+  knowledge.usedOptions = function (key, queryOnly = false) {
+    const found = new Set();
+    const add = value => { if (value && value !== "待识别") found.add(value); };
+    if (key === "all" || collections[key]) {
+      for (const category of key === "all" ? Object.keys(collections) : [key]) {
+        knowledge.assetCollection(category).forEach(item => {
+          if (!item.deleted && item.category === category) add(item.type);
+        });
+      }
+    } else {
+      const people = new Set(knowledge.peopleRecords.filter(p => !p.deleted).map(p => p.id));
+      knowledge.peopleProfiles.forEach(p => {
+        if (!people.has(p.id)) return;
+        if (key === "department" || key === "position") add(p[key]);
+        if (key === "role") {
+          knowledge.rolesOf(p).forEach(add);
+          if (!queryOnly) {
+            p.experiences.filter(x => !x.deleted).forEach(x => add(x.role));
+            p.referencesList.forEach(x => add(x.role));
+          }
+        }
+        if (key === "certificate" || key === "material") {
+          p[key + "s"].filter(x => !x.deleted).forEach(x => add(x.type));
+        }
+      });
+    }
+    return [...found];
+  };
+  knowledge.optionsFor = key => [...new Set([...(knowledge.attributeOptions[key] || []), ...knowledge.usedOptions(key)])];
+  function rememberOptions() {
+    Object.keys(knowledge.attributeOptions).forEach(key => { knowledge.attributeOptions[key] = knowledge.optionsFor(key); });
+  }
+  rememberOptions();
+
   knowledge.save = function () {
+    rememberOptions();
     session.saveModel("knowledge:v1", knowledge);
     savedSnapshot = session.sessionStorage.getItem(modelKey);
     scheduleParsing();
   };
-  window.KnowledgePrototypeData.addPerson = function (name, department, position) {
-    const data = window.KnowledgePrototypeData;
-    const id = "KB-PEO-NEW-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
-    const person = { id: id, name: name, category: "people", categoryLabel: "人员档案", type: position, summary: department + " · " + position,
-      materialSummary: "待补充相关资料", lifecycleState: "active", parseStatus: "stored", tags: [], references: 0, updatedAt: new Date().toISOString().slice(0, 10), owner: "人力资源部", file: "" };
-    data.peopleRecords.unshift(person);
-    data.peopleProfiles.unshift({ id: id, name: name, department: department, position: position, bidRole: position, education: "待补充", years: 0,
-      phone: "待补充", email: "待补充", coreAbilities: [], certificates: [], experiences: [], materials: [], referencesList: [] });
-    data.categories.forEach(function (category) { if (category.key === "people" || category.key === "all") category.count += 1; });
+  knowledge.savePerson = function (values, person, importing = false) {
+    let profile = person && knowledge.peopleProfiles.find(p => p.id === person.id);
+    if (!person) {
+      const id = "KB-PEO-NEW-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+      person = { id, category: "people", categoryLabel: "人员档案", materialSummary: "待补充相关资料",
+        lifecycleState: "active", parseStatus: "stored", references: 0, owner: "人力资源部", file: "" };
+      profile = { id, certificates: [], experiences: [], materials: [], referencesList: [] };
+      knowledge.peopleRecords.unshift(person);
+      knowledge.peopleProfiles.unshift(profile);
+      knowledge.categories.forEach(c => { if (c.key === "people" || c.key === "all") c.count++; });
+    }
+    for (const key of ["name", "department", "position", "bidRoles", "education", "years", "phone", "email", "coreAbilities"]) {
+      const value = values[key];
+      if (importing && (value == null || value === "" || Array.isArray(value) && !value.length)) continue;
+      profile[key] = key === "years" && value !== "" && value != null ? Number(value) : value;
+    }
+    if (!importing || values.summary) person.summary = values.summary;
+    Object.assign(person, { name: profile.name, type: knowledge.rolesOf(profile).join("、"), tags: profile.coreAbilities || [],
+      updatedAt: new Date().toLocaleDateString("sv-SE") });
     return person;
+  };
+  knowledge.addPerson = function (name, department, position, bidRoles = []) {
+    return knowledge.savePerson({ name, department, position, bidRoles, coreAbilities: [] });
   };
   document.addEventListener("knowledge-record-changed", function (event) {
     if (event.detail?.action !== "sync") knowledge.save();
